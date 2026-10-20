@@ -79,6 +79,19 @@ paths:
         `search`. La respuesta incluye `total` (independiente de la
         paginación) y `next_cursor` opaco (base64url JSON); cuando no hay más
         páginas, `next_cursor` es `null`.
+
+        **Modo alumno (`sis`)**: al enviar `sis` el endpoint cambia a la
+        proyección del alumno. Devuelve sólo los cursos con
+        `status='active'` donde el usuario tiene una inscripción
+        `Learner` con `status='active'` (un curso donde sólo es
+        instructor no aparece), cada uno con `teachers[]`
+        (`Instructor` + `Administrator`) y la colección `events[]` de
+        `course_events`. Las fechas `fecha_inicio`/`fecha_fin` acotan
+        **sólo los eventos**; sin ellas se aplica la ventana por defecto
+        −30/+90 días y el rango máximo es de 366 días. En este modo
+        `status` no se acepta (se fuerza `active`) y un `sis`
+        desconocido responde `404 not_found`. El contrato de admin
+        queda intacto cuando `sis` está ausente.
       parameters:
         - in: query
           name: status
@@ -120,13 +133,44 @@ paths:
           required: false
           schema:
             type: string
+        - in: query
+          name: sis
+          description: |
+            SIS del alumno (la matrícula escolar que usa Canvas,
+            `users.sis_user_id`). Su presencia activa el modo alumno.
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+        - in: query
+          name: fecha_inicio
+          description: |
+            Inicio **inclusivo** de la ventana de eventos (`YYYY-MM-DD`,
+            UTC). Requiere `fecha_fin`; sin fechas se usa −30/+90 días.
+          required: false
+          schema:
+            type: string
+            format: date
+        - in: query
+          name: fecha_fin
+          description: |
+            Fin **inclusivo** de la ventana de eventos (`YYYY-MM-DD`,
+            UTC; se interpreta hasta `23:59:59.999Z`). Requiere
+            `fecha_inicio` y el rango no puede superar 366 días.
+          required: false
+          schema:
+            type: string
+            format: date
       responses:
         '200':
-          description: Catálogo paginado.
+          description: Catálogo paginado (`StudentCatalogList` cuando se envía `sis`).
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CourseCatalogList'
+                oneOf:
+                  - $ref: '#/components/schemas/CourseCatalogList'
+                  - $ref: '#/components/schemas/StudentCatalogList'
               examples:
                 vacio:
                   summary: Catálogo vacío
@@ -149,8 +193,54 @@ paths:
                         active_enrollments: 28
                         teacher_count: 2
                     next_cursor: null
+                alumno:
+                  summary: Modo alumno (`sis` + ventana de eventos)
+                  value:
+                    total: 1
+                    items:
+                      - id: c-101
+                        name: Álgebra I
+                        term: 2026-1
+                        status: active
+                        canvas_id: "101"
+                        canvas_synced_at: '2026-10-20T23:00:48.746Z'
+                        archived_at: null
+                        active_enrollments: 28
+                        teacher_count: 2
+                        teachers:
+                          - sub: canvas|inst1
+                            display_name: Profa. María Pérez
+                            role: Instructor
+                            email_hash: sha256:1a3b...
+                        events_status: fresh
+                        events_synced_at: '2026-10-20T23:00:00.000Z'
+                        events:
+                          - id: "98765"
+                            type: assignment
+                            title: Entrega 1
+                            description: Instrucciones completas
+                            start_at: '2026-11-03T16:00:00Z'
+                            end_at: null
+                            all_day: false
+                            all_day_date: '2026-11-03'
+                            location_name: Aula 3
+                            location_address: Calle 1
+                            html_url: 'https://lms.inecuni.com/courses/101/assignments/98765'
+                            context_code: course_101
+                            workflow_state: active
+                            assignment_id: "98765"
+                            points_possible: 10
+                            submission_types: [online_text_entry]
+                            updated_at: '2026-10-18T12:00:00Z'
+                    next_cursor: null
         '400':
-          description: Query inválido (status fuera de enum, limit fuera de rango, cursor malformado).
+          description: |
+            Query inválido (status fuera de enum, limit fuera de rango, cursor
+            malformado). En modo alumno: `sis` vacío o demasiado largo
+            (`details.reason: invalid_sis`), fechas mal formadas
+            (`invalid_fecha_inicio` / `invalid_fecha_fin`), un rango invertido,
+            incompleto o mayor a 366 días (`invalid_fecha_range`), o `status`
+            explícito (`invalid_status_for_student`).
           content:
             application/json:
               schema:
@@ -164,6 +254,29 @@ paths:
                   value:
                     error: invalid_request
                     details: { message: invalid_cursor }
+                invalid_sis:
+                  value:
+                    error: invalid_request
+                    details: { reason: invalid_sis, field: sis, min: 1, max: 128 }
+                invalid_fecha_range:
+                  value:
+                    error: invalid_request
+                    details: { reason: invalid_fecha_range, detail: too_long, max_days: 366 }
+                invalid_status_for_student:
+                  value:
+                    error: invalid_request
+                    details: { reason: invalid_status_for_student, field: status, detail: forced_active }
+        '404':
+          description: |
+            Sólo en modo alumno: el `sis` no corresponde a ningún usuario
+            (`users.sis_user_id`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PortalError'
+              examples:
+                sis_desconocido:
+                  value: { error: not_found }
         '401':
           description: Bearer ausente o inválido.
           content:
@@ -301,6 +414,55 @@ components:
         next_cursor:
           type: [string, 'null']
           description: Cursor opaco (base64url JSON) de la siguiente página; `null` cuando no hay más.
+    StudentCatalogList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/StudentCatalogItem' }
+        total:
+          type: integer
+          minimum: 0
+          description: Total de cursos del alumno que matchean el filtro.
+        next_cursor:
+          type: [string, 'null']
+          description: Cursor opaco (base64url JSON) de la siguiente página; `null` cuando no hay más.
+    StudentCatalogItem:
+      description: |
+        Curso del catálogo en modo alumno: el item de admin más la plantilla
+        docente y los eventos dentro de la ventana solicitada.
+      allOf:
+        - $ref: '#/components/schemas/CourseCatalogItem'
+        - type: object
+          required: [teachers, events, events_status, events_synced_at]
+          properties:
+            teachers:
+              type: array
+              description: |
+                Maestros y moderadores del curso: inscripciones activas con
+                rol `Instructor` o `Administrator`. Nunca incluye al alumno ni
+                el email en claro.
+              items: { $ref: '#/components/schemas/TeacherSummary' }
+            events:
+              type: array
+              description: |
+                Eventos del curso (`event` + `assignment`) con `start_at`
+                dentro de `fecha_inicio`..`fecha_fin` (o −30/+90 días por
+                defecto), ordenados por `start_at` ascendente. Sin límite de
+                cantidad dentro de la ventana.
+              items: { $ref: '#/components/schemas/CourseEvent' }
+            events_status:
+              type: string
+              enum: [fresh, stale, unavailable]
+              description: |
+                Frescura del espejo de eventos para el curso: `stale` cuando
+                el último sync exitoso superó 2 h; `unavailable` cuando nunca
+                hubo sync o el curso no tiene `canvas_id`.
+            events_synced_at:
+              type: [string, 'null']
+              format: date-time
+              description: Último sync exitoso del espejo de eventos, o `null`.
     CourseCatalogItem:
       type: object
       required:
