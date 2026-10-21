@@ -83,7 +83,9 @@ paths:
         **Modo alumno (`sis`)**: al enviar `sis` el endpoint cambia a la
         proyección del alumno. Devuelve sólo los cursos con
         `status='active'` donde el usuario tiene una inscripción
-        `Learner` con `status='active'` (un curso donde sólo es
+        `Learner` activa o en estado `invited` (una invitación pendiente sigue
+        siendo un curso asignado por el docente), excluyendo `inactive`,
+        `completed` y `rejected` (un curso donde sólo es
         instructor no aparece), cada uno con `teachers[]`
         (`Instructor` + `Administrator`) y la colección `events[]` de
         `course_events`. Las fechas `fecha_inicio`/`fecha_fin` acotan
