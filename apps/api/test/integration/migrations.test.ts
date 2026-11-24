@@ -28,12 +28,14 @@ describe('migrations runner (integration, real PG)', () => {
     await ensureMigrationsTable(pool);
     // Clean before each test run so re-runs are deterministic.
     await pool.query(`
+      DROP TABLE IF EXISTS device_requests CASCADE;
       DROP TABLE IF EXISTS audit_log CASCADE;
       DROP TABLE IF EXISTS dispositivos CASCADE;
       DROP TABLE IF EXISTS marbetes CASCADE;
       DROP TABLE IF EXISTS sessions CASCADE;
       DROP TABLE IF EXISTS students_cache CASCADE;
       DROP TABLE IF EXISTS users CASCADE;
+      DROP TYPE IF EXISTS device_request_status CASCADE;
       DROP TYPE IF EXISTS audit_action CASCADE;
       DROP TYPE IF EXISTS dispositivo_status CASCADE;
       DROP TYPE IF EXISTS marbete_status CASCADE;
@@ -71,6 +73,9 @@ describe('migrations runner (integration, real PG)', () => {
       '0020_students_sis_id.sql',
       '0021_audit_action_device_reactivate.sql',
       '0022_drop_device_assignment.sql',
+      '0023_audit_action_auth_verify_service.sql',
+      '0024_device_requests.sql',
+      '0025_audit_action_device_request.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -101,6 +106,9 @@ describe('migrations runner (integration, real PG)', () => {
       '0020_students_sis_id.sql',
       '0021_audit_action_device_reactivate.sql',
       '0022_drop_device_assignment.sql',
+      '0023_audit_action_auth_verify_service.sql',
+      '0024_device_requests.sql',
+      '0025_audit_action_device_request.sql',
     ]);
   });
 
@@ -184,16 +192,40 @@ describe('migrations runner (integration, real PG)', () => {
     expect(Number(count.rows[0]?.count)).toBe(0);
   });
 
-  it('creates all four expected tables', async () => {
+  it('creates expected tables including device_requests', async () => {
     const r = await pool.query<{ tablename: string }>(
-      "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename IN ('students_cache','marbetes','dispositivos','audit_log') ORDER BY tablename",
+      "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename IN ('students_cache','marbetes','dispositivos','audit_log','device_requests') ORDER BY tablename",
     );
     expect(r.rows.map((row) => row.tablename)).toEqual([
       'audit_log',
+      'device_requests',
       'dispositivos',
       'marbetes',
       'students_cache',
     ]);
+
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'device_requests' ORDER BY ordinal_position`,
+    );
+    expect(columns.rows.map((row) => row.column_name)).toEqual([
+      'id', 'request_id', 'marbete_id', 'student_id', 'serial_number', 'brand', 'model',
+      'os_version', 'app_version', 'status', 'requested_at', 'decided_at', 'decided_by',
+      'reject_reason', 'reject_comment',
+    ]);
+
+    const statuses = await pool.query<{ enum_label: string }>(
+      "SELECT unnest(enum_range(NULL::device_request_status))::text AS enum_label",
+    );
+    expect(statuses.rows.map((row) => row.enum_label)).toEqual(['pending', 'approved', 'rejected']);
+
+    const actions = await pool.query<{ enum_label: string }>(
+      "SELECT unnest(enum_range(NULL::audit_action))::text AS enum_label",
+    );
+    const labels = actions.rows.map((row) => row.enum_label);
+    expect(labels).toEqual(expect.arrayContaining([
+      'device_request.create', 'device_request.approve', 'device_request.reject',
+    ]));
   });
 
   it('audit_log UPDATE/DELETE revoked from PUBLIC in ACL', async () => {
