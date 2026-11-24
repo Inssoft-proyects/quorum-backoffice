@@ -152,5 +152,70 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     const limited = await post(CODE, 'SN-DEVICE-REQUEST-LIMIT-OVER');
     expect(limited.statusCode).toBe(429);
     expect(limited.json()).toMatchObject({ code: 'rate_limited' });
+    // The standard error envelope: { code, message, traceId }.
+    const limitedBody = limited.json() as { code: string; message: string; traceId?: string };
+    expect(limitedBody.code).toBe('rate_limited');
+    expect(typeof limitedBody.message).toBe('string');
+    expect(typeof limitedBody.traceId).toBe('string');
+  });
+
+  it('opens a NEW request after the previous one was rejected', async () => {
+    // S6: "Si la anterior fue rechazada, crea una nueva."
+    const serial = 'SN-DEVICE-REQUEST-AFTER-REJECT';
+    const first = await post(CODE, serial);
+    expect(first.statusCode).toBe(201);
+    const firstId = (first.json() as { request_id: string }).request_id;
+    requestIds.push(firstId);
+
+    const rejected = await app.inject({ method: 'POST', url: `/api/v1/mfa/device-requests/${firstId}/decision`,
+      headers: { 'x-test-actor': 'device-admin', 'x-otp-code': '123456', 'content-type': 'application/json' },
+      payload: JSON.stringify({ decision: 'reject', reject_reason: 'not a classroom device', reject_comment: 'ask for another one' }) });
+    expect(rejected.statusCode).toBe(200);
+    expect((rejected.json() as { status: string }).status).toBe('rejected');
+
+    // The rejected request does NOT block a new one for the same serial.
+    const second = await post(CODE, serial);
+    expect(second.statusCode).toBe(201);
+    const secondId = (second.json() as { request_id: string }).request_id;
+    requestIds.push(secondId);
+    expect(secondId).not.toBe(firstId);
+    expect(second.json()).toMatchObject({ status: 'pending' });
+
+    const state = await get(secondId, serial);
+    expect(state.statusCode).toBe(200);
+    expect(state.json()).toMatchObject({ request_id: secondId, status: 'pending' });
+
+    // The first request keeps its own terminal state and its reason.
+    const firstState = await get(firstId, serial);
+    expect(firstState.json()).toMatchObject({ status: 'rejected', reject_reason: 'not a classroom device', reject_comment: 'ask for another one' });
+  });
+
+  it('reactivates a revoked device when the request is approved', async () => {
+    // D4: approving promotes the device into the allowlist; a serial that
+    // already exists in the `revoked` state is reactivated (same row).
+    const serial = 'SN-DEVICE-REQUEST-REVOKED';
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, brand, model, status, created_by, revoked_at, revoked_reason)
+       VALUES ($1, 'legacy', 'X1', 'revoked', 'seed', now(), 'seeded revoked')`,
+      [serial],
+    );
+
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    const id = (created.json() as { request_id: string }).request_id;
+    requestIds.push(id);
+
+    const approved = await app.inject({ method: 'POST', url: `/api/v1/mfa/device-requests/${id}/decision`,
+      headers: { 'x-test-actor': 'device-admin', 'x-otp-code': '123456', 'content-type': 'application/json' },
+      payload: JSON.stringify({ decision: 'approve' }) });
+    expect(approved.statusCode).toBe(200);
+
+    const device = await pool.query<{ id: number; status: string; revoked_at: Date | null }>(
+      'SELECT id, status, revoked_at FROM dispositivos WHERE serial_number = $1',
+      [serial],
+    );
+    expect(device.rowCount).toBe(1);
+    expect(device.rows[0]!.status).toBe('active');
+    expect(device.rows[0]!.revoked_at).toBeNull();
   });
 });

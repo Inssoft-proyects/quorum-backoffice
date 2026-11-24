@@ -22,7 +22,7 @@ function student(overrides: Partial<MfaStudentRow> = {}): MfaStudentRow {
     is_active: true, ...overrides };
 }
 function build(overrides: { row?: DeviceRequestRow | null; marbete?: MfaMarbeteRow | null;
-  student?: MfaStudentRow | null; device?: MfaDeviceRow | null; rateOk?: boolean } = {}) {
+  student?: MfaStudentRow | null; device?: MfaDeviceRow | null; rateOk?: boolean; rateAlwaysFails?: boolean } = {}) {
   const inserts: unknown[] = [];
   const sql: string[] = [];
   const sqlParams: unknown[][] = [];
@@ -44,7 +44,7 @@ function build(overrides: { row?: DeviceRequestRow | null; marbete?: MfaMarbeteR
   const keys: string[] = [];
   const service = new MfaDeviceRequestService({ pool: pool as never,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
-    rateLimiter: { hit: async (key) => { keys.push(key); return { ok: overrides.rateOk !== false || keys.length === 1, remaining: 1, retryAfterSeconds: 27 }; } },
+    rateLimiter: { hit: async (key) => { keys.push(key); if (overrides.rateAlwaysFails) return { ok: false, remaining: 0, retryAfterSeconds: 27 }; return { ok: overrides.rateOk !== false || keys.length === 1, remaining: 1, retryAfterSeconds: 27 }; } },
     repoFactory: () => repo, lookupFactory: () => lookup });
   return { service, repo, lookup, inserts, sql, sqlParams, keys };
 }
@@ -94,6 +94,16 @@ const input = { marbeteCode: CODE, serialNumber: SERIAL, brand: 'Samsung' };
     const b = build({ rateOk: false });
     await expect(b.service.create(input, { ip: '192.0.2.1' })).rejects.toMatchObject({ code: 'rate_limited', httpStatus: 429, details: { retry_after_seconds: 27 } });
     expect(b.keys).toHaveLength(2);
+  });
+  it('charges BOTH limiter keys even when the first one is rejected', async () => {
+    // A rejected request must not leave one of the two budgets
+    // untouched: an order-dependent limiter would let a caller with a
+    // hot marbete keep its IP budget intact for free.
+    const b = build({ rateAlwaysFails: true });
+    await expect(b.service.create(input, { ip: '192.0.2.1' })).rejects.toMatchObject({ code: 'rate_limited', httpStatus: 429 });
+    expect(b.keys).toHaveLength(2);
+    expect(b.keys[0]).toContain('mfa_device_request:marbete:');
+    expect(b.keys[1]).toBe('mfa_device_request:ip:192.0.2.1');
   });
   it('charges both keys on a permitted request', async () => {
     const b = build();

@@ -355,25 +355,32 @@ export class MfaDeviceRequestService {
   // -------------------------------------------------------------------------
 
   /**
-   * Charge both limiter budgets. The first rejection wins; the caller
-   * sees 429 `rate_limited` with the remaining window in `details`.
+   * Charge both limiter budgets. Every key is charged BEFORE the
+   * decision is taken, so a rejected request never leaves one of the
+   * budgets untouched (an order-dependent limiter would let a caller
+   * with a hot marbete keep its IP budget intact for free).
+   *
+   * The first rejection wins; the caller sees 429 `rate_limited` with
+   * the remaining window in `details`.
    */
   private async enforceRateLimit(
     codeHash: string,
     meta: DeviceRequestMeta,
   ): Promise<void> {
     const keys = deviceRequestRateLimitKeys({ marbeteCodeHash: codeHash, ip: meta.ip ?? null });
-    for (const key of keys) {
-      const decision = await this.rateLimiter.hit(key);
-      if (!decision.ok) {
-        this.log.warn({ key_scope: key.split(':').slice(0, 2).join(':') }, 'device_request_rate_limited');
-        throw new AppError(
-          'rate_limited',
-          'too many device requests; retry later',
-          429,
-          { retry_after_seconds: decision.retryAfterSeconds },
-        );
-      }
+    const decisions = await Promise.all(keys.map((key) => this.rateLimiter.hit(key)));
+    const rejected = decisions.find((decision) => !decision.ok);
+    if (rejected) {
+      this.log.warn(
+        { key_scope: keys.find((_, index) => !decisions[index]?.ok)?.split(':').slice(0, 2).join(':') },
+        'device_request_rate_limited',
+      );
+      throw new AppError(
+        'rate_limited',
+        'too many device requests; retry later',
+        429,
+        { retry_after_seconds: rejected.retryAfterSeconds },
+      );
     }
   }
 
