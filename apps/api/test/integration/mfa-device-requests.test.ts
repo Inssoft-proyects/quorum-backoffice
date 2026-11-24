@@ -18,6 +18,9 @@ const TEST_ENV: NodeJS.ProcessEnv = {
   SESSION_SECRET: 'a'.repeat(64), SESSION_TTL_SECONDS: '3600', AUTH_COOKIE_NAME: 'sid',
   AUTH_COOKIE_SECURE: 'false', DEVICE_REQUEST_RATE_LIMIT_MAX: String(LIMIT),
   DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: '3600',
+  // The per-IP budget is deliberately wide (a classroom shares one NAT);
+  // the per-marbete budget above is the one the 429 case exhausts.
+  DEVICE_REQUEST_RATE_LIMIT_IP_MAX: '500',
 };
 const CODE = 'DEVICE-REQUEST-VALID-CODE-001';
 const SERIAL = 'SN-DEVICE-REQUEST-VALID';

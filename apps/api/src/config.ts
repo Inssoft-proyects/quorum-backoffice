@@ -99,8 +99,14 @@ const ConfigSchema = z.object({
   // loop approval flow, not a per-second API, and the abuse it must
   // stop is a student (or a leaked code) flooding the administrator
   // queue.
+  //
+  // The per-marbete budget is the tight one (a student opening a
+  // handful of requests). The per-IP budget MUST be much larger: a
+  // classroom full of students shares one NAT address, so the IP budget
+  // has to absorb a whole class before it starts rejecting students.
   DEVICE_REQUEST_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
+  DEVICE_REQUEST_RATE_LIMIT_IP_MAX: z.coerce.number().int().positive().default(200),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

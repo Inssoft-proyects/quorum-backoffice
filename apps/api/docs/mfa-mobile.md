@@ -151,7 +151,7 @@ keyed by the two distinct `session_id` values.
 
 This flow lets a student request that the device be added to the approved-device allowlist. Opening a request grants **no access**; the device becomes usable only after an administrator approves it.
 
-`mfaOrigin` means the origin of the Backoffice API serving these endpoints; it is not a wire field. This surface does **not** use the HMAC service-token plane, which remains for the S2S endpoints `mfa/consume`, `mfa/get-subject`, and `access-decisions`. The marbete code is the student's proof, with per-marbete and per-IP rate limits as abuse controls. Origin control remains with `ALLOWED_ORIGIN` (CORS) and `MFA_ALLOWED_REDIRECT_ORIGINS`.
+`mfaOrigin` means the origin of the Backoffice API serving these endpoints; it is not a wire field. This surface does **not** use the HMAC service-token plane, which remains for the S2S endpoints `mfa/consume`, `mfa/get-subject`, and `access-decisions`. The marbete code is the student's proof, with per-marbete and per-IP rate limits as abuse controls. The two budgets have separate maxima: the per-marbete one is tight (5 requests per hour by default) and the per-IP one is wide (200 by default), because a classroom shares a single NAT address. Origin control remains with `ALLOWED_ORIGIN` (CORS) and `MFA_ALLOWED_REDIRECT_ORIGINS`.
 
 ### Open or resolve a request
 

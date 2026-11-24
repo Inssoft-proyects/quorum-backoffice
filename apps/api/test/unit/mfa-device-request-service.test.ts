@@ -42,11 +42,13 @@ function build(overrides: { row?: DeviceRequestRow | null; marbete?: MfaMarbeteR
   };
   const pool = { query: jest.fn(async (query: string, params: unknown[] = []) => { sql.push(query); sqlParams.push(params); return { rows: [], rowCount: 1 }; }) };
   const keys: string[] = [];
+  const maxes: number[] = [];
   const service = new MfaDeviceRequestService({ pool: pool as never,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined },
-    rateLimiter: { hit: async (key) => { keys.push(key); if (overrides.rateAlwaysFails) return { ok: false, remaining: 0, retryAfterSeconds: 27 }; return { ok: overrides.rateOk !== false || keys.length === 1, remaining: 1, retryAfterSeconds: 27 }; } },
+    rateLimiter: { hit: async (key: string, max: number) => { keys.push(key); maxes.push(max); if (overrides.rateAlwaysFails) return { ok: false, remaining: 0, retryAfterSeconds: 27 }; return { ok: overrides.rateOk !== false || keys.length === 1, remaining: 1, retryAfterSeconds: 27 }; } },
+    rateLimitPolicy: { marbeteMax: 5, ipMax: 200 },
     repoFactory: () => repo, lookupFactory: () => lookup });
-  return { service, repo, lookup, inserts, sql, sqlParams, keys };
+  return { service, repo, lookup, inserts, sql, sqlParams, keys, maxes };
 }
 const input = { marbeteCode: CODE, serialNumber: SERIAL, brand: 'Samsung' };
 
@@ -111,6 +113,15 @@ const input = { marbeteCode: CODE, serialNumber: SERIAL, brand: 'Samsung' };
     expect(b.keys).toHaveLength(2);
     expect(b.keys[0]).toContain('mfa_device_request:marbete:');
     expect(b.keys[1]).toBe('mfa_device_request:ip:192.0.2.1');
+  });
+  it('applies a separate maximum per scope (marbete tight, IP wide)', async () => {
+    // A classroom shares one NAT address: the per-IP budget must not be
+    // as tight as the per-marbete one, or the sixth student of the
+    // morning would answer 429.
+    const b = build();
+    await b.service.create(input, { ip: '192.0.2.1' });
+    expect(b.maxes[0]).toBe(5);
+    expect(b.maxes[1]).toBe(200);
   });
   it.each([['unknown', null]])('returns request_unknown for %s id', async (_label, found) => {
     const b = build({ row: found });

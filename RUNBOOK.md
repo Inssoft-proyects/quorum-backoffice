@@ -71,7 +71,8 @@ Backoffice service.
 | `LOGIN_OTP_MAX_ATTEMPTS`           | no        | 5                       | Max wrong codes per OTP                               |
 | `LOGIN_OTP_REQUEST_MAX_PER_EMAIL`  | no        | 5                       | Max OTP requests per email / window                   |
 | `LOGIN_OTP_REQUEST_WINDOW_SECONDS` | no        | 900                     | 15 minutes                                            |
-| `DEVICE_REQUEST_RATE_LIMIT_MAX`    | no        | 5                       | Máximo de solicitudes por marbete y por IP            |
+| `DEVICE_REQUEST_RATE_LIMIT_MAX`    | no        | 5                       | Máximo de solicitudes por marbete (presupuesto estrecho)  |
+| `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` | no        | 200                     | Máximo de solicitudes por IP (presupuesto ancho: un salón comparte NAT) |
 | `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` | no | 3600                    | Ventana del límite de solicitudes (segundos)          |
 
 ### Web (`apps/web`)
@@ -344,7 +345,11 @@ Content-Type: application/json
 
 Students request device authorization through `POST /api/v1/mfa/device-requests`; an administrator reviews the queue with `GET /api/v1/mfa/device-requests` and decides via `POST /api/v1/mfa/device-requests/{request_id}/decision`. Decisions require a session, the `admin` role, and a single-use OTP with scope `device_request.decide`. If quorum-otp runs in `enforce` scope mode, add `device_request.decide` to the allowed scopes for the `quorum-backoffice` service identity.
 
-The student-facing rate limit has two Redis budgets, controlled by `DEVICE_REQUEST_RATE_LIMIT_MAX` (default `5`) and `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` (default `3600` seconds): one keyed by the SHA-256 marbete-code hash and one keyed by client IP. To clear a locked-out budget, delete only the matching key after verifying the intended marbete hash or IP; the keys are `mfa_device_request:marbete:<sha256>` and `mfa_device_request:ip:<addr>`:
+The student-facing rate limit has two Redis budgets with **separate maxima**, controlled by `DEVICE_REQUEST_RATE_LIMIT_MAX` (default `5`, per marbete), `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` (default `200`, per client IP) and `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` (default `3600` seconds). One budget is keyed by the SHA-256 marbete-code hash and the other by client IP.
+
+The per-IP maximum must stay an order of magnitude above the per-marbete one: a classroom full of students shares a single NAT address, so a tight IP budget would answer `429 rate_limited` to the sixth student of the morning. Raise `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` before lowering it.
+
+To clear a locked-out budget, delete only the matching key after verifying the intended marbete hash or IP; the keys are `mfa_device_request:marbete:<sha256>` and `mfa_device_request:ip:<addr>`:
 
 ```bash
 redis-cli DEL 'mfa_device_request:marbete:<sha256>'

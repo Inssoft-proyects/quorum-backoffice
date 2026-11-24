@@ -88,14 +88,14 @@ function metaFromRequest(req: FastifyRequest): {
 /**
  * Build the limiter the student-facing service charges its budgets
  * against. The two budgets (per marbete, per IP) share the Redis
- * counter helper; the keys are namespaced by the helper.
+ * counter helper; the keys are namespaced by the helper and each scope
+ * carries its own maximum.
  */
 function buildRateLimiter(app: FastifyInstance): DeviceRequestRateLimiterLike {
-  const max = app.config.DEVICE_REQUEST_RATE_LIMIT_MAX;
   const windowSeconds = app.config.DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS;
   const redis = app.redis as unknown as RedisLike;
   return {
-    hit: (key: string) => hitRateLimit(redis, key, max, windowSeconds),
+    hit: (key: string, max: number) => hitRateLimit(redis, key, max, windowSeconds),
   };
 }
 
@@ -108,6 +108,10 @@ function getStudentService(app: FastifyInstance): MfaDeviceRequestService {
     pool: app.pg as unknown as import('pg').Pool,
     log: app.log,
     rateLimiter: buildRateLimiter(app),
+    rateLimitPolicy: {
+      marbeteMax: app.config.DEVICE_REQUEST_RATE_LIMIT_MAX,
+      ipMax: app.config.DEVICE_REQUEST_RATE_LIMIT_IP_MAX,
+    },
   });
 }
 

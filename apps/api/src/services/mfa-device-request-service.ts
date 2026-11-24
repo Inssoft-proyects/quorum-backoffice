@@ -91,11 +91,22 @@ export interface MfaLookupRepoLike {
 }
 
 /**
- * The limiter surface. One `hit` per key; the service charges both the
- * marbete budget and the IP budget.
+ * The limiter surface. One `hit` per key with the maximum that applies
+ * to that key's scope; the service charges both the marbete budget and
+ * the IP budget.
  */
 export interface DeviceRequestRateLimiterLike {
-  hit(key: string): Promise<RateLimitDecision>;
+  hit(key: string, max: number): Promise<RateLimitDecision>;
+}
+
+/**
+ * The two budgets of the surface. They are separate on purpose: the
+ * per-marbete budget is tight (one student), the per-IP budget is wide
+ * (a whole classroom behind one NAT address).
+ */
+export interface DeviceRequestRateLimitPolicy {
+  marbeteMax: number;
+  ipMax: number;
 }
 
 /** Narrow logger port — `FastifyBaseLogger` satisfies it. */
@@ -155,6 +166,8 @@ export interface MfaDeviceRequestDeps {
   pool: pg.Pool;
   log: DeviceRequestLogger;
   rateLimiter: DeviceRequestRateLimiterLike;
+  /** The maximum charged on each scope (per marbete / per client IP). */
+  rateLimitPolicy: DeviceRequestRateLimitPolicy;
   /** Injectable repository factory — defaults to `PgDeviceRequestRepo`. */
   repoFactory?: (client: pg.Pool | pg.PoolClient) => DeviceRequestRepoLike;
   /** Injectable lookup factory — defaults to `PgMfaRepo`. */
@@ -169,6 +182,7 @@ export class MfaDeviceRequestService {
   private readonly pool: pg.Pool;
   private readonly log: DeviceRequestLogger;
   private readonly rateLimiter: DeviceRequestRateLimiterLike;
+  private readonly rateLimitPolicy: DeviceRequestRateLimitPolicy;
   private readonly repoFactory: (client: pg.Pool | pg.PoolClient) => DeviceRequestRepoLike;
   private readonly lookupFactory: (client: pg.Pool | pg.PoolClient) => MfaLookupRepoLike;
 
@@ -176,6 +190,7 @@ export class MfaDeviceRequestService {
     this.pool = deps.pool;
     this.log = deps.log;
     this.rateLimiter = deps.rateLimiter;
+    this.rateLimitPolicy = deps.rateLimitPolicy;
     this.repoFactory = deps.repoFactory ?? ((client) => new PgDeviceRequestRepo(client));
     this.lookupFactory = deps.lookupFactory ?? ((client) => new PgMfaRepo(client));
   }
@@ -360,6 +375,10 @@ export class MfaDeviceRequestService {
    * budgets untouched (an order-dependent limiter would let a caller
    * with a hot marbete keep its IP budget intact for free).
    *
+   * Each scope carries its OWN maximum: the per-marbete budget is tight
+   * (one student), the per-IP budget is wide (a classroom behind a
+   * single NAT address must not exhaust it).
+   *
    * The first rejection wins; the caller sees 429 `rate_limited` with
    * the remaining window in `details`.
    */
@@ -367,19 +386,26 @@ export class MfaDeviceRequestService {
     codeHash: string,
     meta: DeviceRequestMeta,
   ): Promise<void> {
-    const keys = deviceRequestRateLimitKeys({ marbeteCodeHash: codeHash, ip: meta.ip ?? null });
-    const decisions = await Promise.all(keys.map((key) => this.rateLimiter.hit(key)));
-    const rejected = decisions.find((decision) => !decision.ok);
-    if (rejected) {
+    const entries = deviceRequestRateLimitKeys({ marbeteCodeHash: codeHash, ip: meta.ip ?? null });
+    const decisions = await Promise.all(
+      entries.map((entry) =>
+        this.rateLimiter.hit(
+          entry.key,
+          entry.scope === 'marbete' ? this.rateLimitPolicy.marbeteMax : this.rateLimitPolicy.ipMax,
+        ),
+      ),
+    );
+    const rejectedIndex = decisions.findIndex((decision) => !decision.ok);
+    if (rejectedIndex >= 0) {
       this.log.warn(
-        { key_scope: keys.find((_, index) => !decisions[index]?.ok)?.split(':').slice(0, 2).join(':') },
+        { key_scope: entries[rejectedIndex]?.scope },
         'device_request_rate_limited',
       );
       throw new AppError(
         'rate_limited',
         'too many device requests; retry later',
         429,
-        { retry_after_seconds: rejected.retryAfterSeconds },
+        { retry_after_seconds: decisions[rejectedIndex]?.retryAfterSeconds },
       );
     }
   }

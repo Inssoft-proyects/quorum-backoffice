@@ -101,13 +101,19 @@ export async function hitRateLimit(
  * The marbete code is hashed before it reaches the key: the raw code is
  * a secret and must never appear in a Redis key (keys are visible in
  * `KEYS`/`MONITOR` output and in slow-log lines).
+ *
+ * The two budgets are SEPARATE (the caller applies one maximum per
+ * scope): a classroom full of students behind the same NAT shares the
+ * IP budget, so the IP maximum must be an order of magnitude larger
+ * than the per-marbete one. Sharing a single maximum would make the
+ * sixth student of the morning answer 429.
  */
 export function deviceRequestRateLimitKeys(args: {
   marbeteCodeHash: string;
   ip: string | null;
-}): string[] {
+}): { key: string; scope: 'marbete' | 'ip' }[] {
   return [
-    `mfa_device_request:marbete:${args.marbeteCodeHash}`,
-    `mfa_device_request:ip:${args.ip ?? 'unknown'}`,
+    { key: `mfa_device_request:marbete:${args.marbeteCodeHash}`, scope: 'marbete' },
+    { key: `mfa_device_request:ip:${args.ip ?? 'unknown'}`, scope: 'ip' },
   ];
 }
