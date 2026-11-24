@@ -46,9 +46,12 @@ describe('DenialCode (shared Zod enum) — deny.* taxonomy', () => {
     'deny.media_denied',
     'deny.idp_untrusted',
     'deny.dependency_fail',
+    // MFA device requests: the request id is unknown to the service
+    // (missing, or bound to a different device serial).
+    'deny.request_unknown',
   ] as const;
 
-  it('contains exactly the ten doc-taxonomy values (no more, no less)', () => {
+  it('contains exactly the eleven doc-taxonomy values (no more, no less)', () => {
     expect(DenialCode.options).toEqual([...EXPECTED]);
   });
 

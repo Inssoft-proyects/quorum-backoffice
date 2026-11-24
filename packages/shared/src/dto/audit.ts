@@ -53,6 +53,14 @@ export const AuditAction = z.enum([
   // and 0019 (consume) must be applied before the corresponding
   // service starts writing rows.
   'student.mfa_consume',
+  // MFA device requests: the student-initiated device registration
+  // queue. 'device_request.create' is written by the student-facing
+  // service; 'device_request.approve' / 'device_request.reject' are
+  // written by the administrator decision endpoint. SQL labels added
+  // in migration 0025.
+  'device_request.create',
+  'device_request.approve',
+  'device_request.reject',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 

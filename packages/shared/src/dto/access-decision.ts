@@ -59,6 +59,10 @@ export const DenialCode = z.enum([
   'deny.media_denied',
   'deny.idp_untrusted',
   'deny.dependency_fail',
+  // MFA device requests: the request is unknown to the service (it
+  // does not exist, or it does not belong to the serial presented in
+  // the query string). The app treats it as "clean your local state".
+  'deny.request_unknown',
 ]);
 export type DenialCode = z.infer<typeof DenialCode>;
 
