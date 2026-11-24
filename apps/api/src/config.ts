@@ -90,6 +90,17 @@ const ConfigSchema = z.object({
   // `next_url` is rejected with 403 mfa_redirect_origin_not_allowed
   // (fail-closed).
   MFA_ALLOWED_REDIRECT_ORIGINS: z.string().default(''),
+
+  // MFA device requests (student-facing self-registration queue).
+  //
+  // Two independent budgets are charged per request: one per marbete
+  // (keyed by the sha256 of the code) and one per client IP. The
+  // window is intentionally long (hours): the queue is a human-in-the-
+  // loop approval flow, not a per-second API, and the abuse it must
+  // stop is a student (or a leaked code) flooding the administrator
+  // queue.
+  DEVICE_REQUEST_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
+  DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

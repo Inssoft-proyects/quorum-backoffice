@@ -45,3 +45,69 @@ export async function hitLoginRateLimit(
 export async function resetLoginRateLimit(redis: RedisLike, email: string): Promise<void> {
   await redis.del(`login_attempts:${email.toLowerCase()}`);
 }
+
+// ---------------------------------------------------------------------------
+// Generic Redis-backed limiter (device-request surface)
+// ---------------------------------------------------------------------------
+
+/**
+ * The outcome of a limiter hit. `ok: false` means the caller exceeded
+ * the budget; `retryAfterSeconds` is the remaining TTL of the window.
+ */
+export interface RateLimitDecision {
+  ok: boolean;
+  remaining: number;
+  retryAfterSeconds: number;
+}
+
+/**
+ * Counter-based limiter over an arbitrary key. Same shape as the login
+ * limiter (INCR + first-hit EXPIRE) but parameterized by key so the
+ * device-request surface can key on the marbete hash and on the client
+ * IP.
+ *
+ * The key is namespaced by the caller; this helper only owns the
+ * counter semantics.
+ */
+export async function hitRateLimit(
+  redis: RedisLike,
+  key: string,
+  max: number,
+  windowSeconds: number,
+): Promise<RateLimitDecision> {
+  const count = await redis.incr(key);
+  if (count === 1) await redis.expire(key, windowSeconds);
+  if (count > max) {
+    let retryAfterSeconds = windowSeconds;
+    if (typeof redis.ttl === 'function') {
+      const ttl = await redis.ttl(key);
+      if (ttl > 0) retryAfterSeconds = ttl;
+    }
+    return { ok: false, remaining: 0, retryAfterSeconds };
+  }
+  return { ok: true, remaining: max - count, retryAfterSeconds: 0 };
+}
+
+/**
+ * Rate-limit keys for the student-facing device-request surface.
+ *
+ * The budget is charged on TWO independent keys:
+ *
+ *   - `marbete:<sha256(code)>` — one budget per marbete, so a single
+ *     student cannot flood the queue with requests.
+ *   - `ip:<addr>` — one budget per client address, so a leaked marbete
+ *     code cannot be sprayed from many devices.
+ *
+ * The marbete code is hashed before it reaches the key: the raw code is
+ * a secret and must never appear in a Redis key (keys are visible in
+ * `KEYS`/`MONITOR` output and in slow-log lines).
+ */
+export function deviceRequestRateLimitKeys(args: {
+  marbeteCodeHash: string;
+  ip: string | null;
+}): string[] {
+  return [
+    `mfa_device_request:marbete:${args.marbeteCodeHash}`,
+    `mfa_device_request:ip:${args.ip ?? 'unknown'}`,
+  ];
+}
