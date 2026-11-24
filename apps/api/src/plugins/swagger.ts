@@ -103,11 +103,38 @@ export const DenyEnvelope = z.object({
     // auth fails. Kept in this shared enum so the generated OpenAPI
     // DenyEnvelope lists it on those routes.
     'deny.idp_untrusted',
+    // MFA device requests: the request id is unknown to the service
+    // (missing, or bound to a different device serial). The mobile app
+    // treats it as "clean your local state".
+    'deny.request_unknown',
     'mfa_token_invalid',
     'mfa_redirect_origin_not_allowed',
     'mfa_session_kind_invalid',
     'unauthorized',
   ]),
+  message: z.string(),
+  details: z.unknown().optional(),
+  traceId: z.string().optional(),
+});
+// `RateLimitEnvelope` is the shape emitted when a route-level limiter
+// (Redis-backed, keyed per client) rejects a call. It is NOT a deny
+// code: the caller authenticated fine, it simply asked for too much,
+// too fast. The global `@fastify/rate-limit` plugin has its own body
+// shape; the device-request surface uses this one so the mobile app
+// can branch on a stable `code`.
+export const RateLimitEnvelope = z.object({
+  code: z.literal('rate_limited'),
+  message: z.string(),
+  details: z.unknown().optional(),
+  traceId: z.string().optional(),
+});
+// `AppErrorEnvelope` is the generic shape for the operational failures
+// the routes raise outside the deny taxonomy (`conflict`,
+// `otp_required`, `otp_invalid`, `unauthorized`, `forbidden`,
+// `not_found`, …). It exists so those responses are documented in the
+// generated OpenAPI without widening the deny taxonomy.
+export const AppErrorEnvelope = z.object({
+  code: z.string(),
   message: z.string(),
   details: z.unknown().optional(),
   traceId: z.string().optional(),

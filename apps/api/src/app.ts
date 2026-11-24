@@ -41,6 +41,10 @@ import { registerInternalAuthRoutes } from './routes/internal-auth';
 import { registerMfaRoutes } from './routes/mfa';
 import { registerMfaTokenRoutes } from './routes/mfa-tokens';
 import { registerMfaGetSubjectRoutes } from './routes/mfa-get-subject';
+import {
+  registerDeviceRequestAdminRoutes,
+  registerMfaDeviceRequestRoutes,
+} from './routes/mfa-device-requests';
 import authDepsPlugin from './plugins/auth-deps';
 
 declare module 'fastify' {
@@ -153,6 +157,17 @@ export async function buildApp(overrides?: {
   // AFTER registerAccessDecisionsRoutes so the globally-registered
   // captureRawBodyPlugin is in place for the HMAC preHandler.
   await registerMfaGetSubjectRoutes(app as unknown as FastifyInstance);
+  // MFA device requests:
+  //   - POST /api/v1/mfa/device-requests (student-facing; the marbete
+  //     code is the proof, no HMAC on this surface)
+  //   - GET  /api/v1/mfa/device-requests/:request_id (student-facing;
+  //     bound to the device serial)
+  //   - GET  /api/v1/mfa/device-requests (operator queue; session +
+  //     auditor role)
+  //   - POST /api/v1/mfa/device-requests/:request_id/decision (operator
+  //     decision; session + admin role + operator OTP)
+  await registerMfaDeviceRequestRoutes(app as unknown as FastifyInstance);
+  await registerDeviceRequestAdminRoutes(app as unknown as FastifyInstance);
 
   return app;
 }
