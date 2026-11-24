@@ -155,7 +155,15 @@ Resuelve `marbete + serial` → `canvas_user_id` + matrícula SIS.
 
 ---
 
-## 8. Resumen de endpoints
+## 8. Solicitud de autorización de dispositivo (alumno + operador)
+
+El alumno abre una solicitud con `POST {BACKOFFICE}/api/v1/mfa/device-requests`, enviando `marbete_code`, `serial_number` y metadatos opcionales del dispositivo (`brand`, `model`, `os_version`, `app_version`). El endpoint puede responder 201 al crearla o 200 si la solicitud pendiente equivalente ya existe (idempotente) o el dispositivo ya está autorizado. Un serial con solicitud pendiente de otro marbete produce 409. El alumno consulta el resultado con `GET {BACKOFFICE}/api/v1/mfa/device-requests/{request_id}?serial_number=…`.
+
+La cola de operador se consulta con `GET /api/v1/mfa/device-requests` (sesión + rol `auditor`); el operador decide con `POST /api/v1/mfa/device-requests/{request_id}/decision` (sesión + rol `admin` + OTP `X-OTP-Code`, scope `device_request.decide`). La cola muestra marbete público, serial, metadatos y estado. Aprobar promueve el serial a `dispositivos`: la lista blanca considera autorizado únicamente `status='active' AND revoked_at IS NULL`; si ya existía revocado se reactiva. Rechazar guarda el motivo obligatorio y el comentario opcional tal como los redactó el operador.
+
+La cola de solicitudes pendientes es global y FIFO, ordenada por `(requested_at, id)`. `queue_ahead` cuenta las solicitudes pendientes ordenadas antes de esta; `queue_total` es el total de solicitudes pendientes. Ambos campos son opcionales y no se envían para solicitudes ya decididas; la app oculta la barra de progreso si faltan.
+
+## 9. Resumen de endpoints
 
 | Método | Endpoint | Auth | Propósito |
 |---|---|---|---|

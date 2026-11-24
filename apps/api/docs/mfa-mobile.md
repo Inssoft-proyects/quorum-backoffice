@@ -147,6 +147,74 @@ caller. The mobile test asserts this end-to-end: two clients
 session cookies, and the `sessions` table contains two rows
 keyed by the two distinct `session_id` values.
 
+## Device registration request (administrator approval)
+
+This flow lets a student request that the device be added to the approved-device allowlist. Opening a request grants **no access**; the device becomes usable only after an administrator approves it.
+
+`mfaOrigin` means the origin of the Backoffice API serving these endpoints; it is not a wire field. This surface does **not** use the HMAC service-token plane, which remains for the S2S endpoints `mfa/consume`, `mfa/get-subject`, and `access-decisions`. The marbete code is the student's proof, with per-marbete and per-IP rate limits as abuse controls. Origin control remains with `ALLOWED_ORIGIN` (CORS) and `MFA_ALLOWED_REDIRECT_ORIGINS`.
+
+### Open or resolve a request
+
+```http
+POST /api/v1/mfa/device-requests
+Content-Type: application/json
+```
+
+```json
+{
+  "marbete_code": "string",
+  "serial_number": "string",
+  "brand": "string (optional)",
+  "model": "string (optional)",
+  "os_version": "string (optional)",
+  "app_version": "string (optional)"
+}
+```
+
+- `201 Created`: a new request was created.
+- `200 OK`: an equivalent pending request already exists (idempotent), or the device is already authorized (`status: "approved"`).
+- `400 validation_error`: invalid request body.
+- `401 deny.marbete_unknown` or `deny.student_inactive`.
+- `409 conflict`: another marbete already holds the pending request for this serial.
+- `429 rate_limited`.
+
+Both success statuses return the same shape:
+
+```json
+{
+  "request_id": "uuid",
+  "status": "pending",
+  "requested_at": "ISO 8601",
+  "queue_ahead": 0,
+  "queue_total": 1
+}
+```
+
+For an already authorized device, `status` is `approved`; queue fields may be absent.
+
+### Poll request status
+
+```http
+GET /api/v1/mfa/device-requests/{request_id}?serial_number=…
+```
+
+`200 OK` returns the applicable fields from this shape:
+
+```json
+{
+  "request_id": "uuid",
+  "status": "pending | approved | rejected",
+  "requested_at": "ISO 8601",
+  "decided_at": "ISO 8601 (optional)",
+  "queue_ahead": 0,
+  "queue_total": 1,
+  "reject_reason": "string (optional)",
+  "reject_comment": "string (optional)"
+}
+```
+
+`queue_ahead` and `queue_total` are optional; hide the progress bar when they are absent. `reject_reason` and `reject_comment` are returned already redacted by the administrator. A `404 deny.request_unknown` means the request ID is unknown or does not match the supplied serial: the app must clear its local state. A missing/invalid serial returns `400 validation_error`.
+
 ## JWT option (deferred)
 
 M5.2 in the plan defines an optional

@@ -71,6 +71,8 @@ Backoffice service.
 | `LOGIN_OTP_MAX_ATTEMPTS`           | no        | 5                       | Max wrong codes per OTP                               |
 | `LOGIN_OTP_REQUEST_MAX_PER_EMAIL`  | no        | 5                       | Max OTP requests per email / window                   |
 | `LOGIN_OTP_REQUEST_WINDOW_SECONDS` | no        | 900                     | 15 minutes                                            |
+| `DEVICE_REQUEST_RATE_LIMIT_MAX`    | no        | 5                       | Máximo de solicitudes por marbete y por IP            |
+| `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` | no | 3600                    | Ventana del límite de solicitudes (segundos)          |
 
 ### Web (`apps/web`)
 
@@ -337,6 +339,19 @@ Content-Type: application/json
 - **Dev convenience**: if `SMTP_HOST` is unset in dev/test, the
   mailer logs the OTP at `warn` level. Look for
   `smtp_dev_mode_otp_logged` in the logs to recover it locally.
+
+### MFA device-request queue
+
+Students request device authorization through `POST /api/v1/mfa/device-requests`; an administrator reviews the queue with `GET /api/v1/mfa/device-requests` and decides via `POST /api/v1/mfa/device-requests/{request_id}/decision`. Decisions require a session, the `admin` role, and a single-use OTP with scope `device_request.decide`. If quorum-otp runs in `enforce` scope mode, add `device_request.decide` to the allowed scopes for the `quorum-backoffice` service identity.
+
+The student-facing rate limit has two Redis budgets, controlled by `DEVICE_REQUEST_RATE_LIMIT_MAX` (default `5`) and `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` (default `3600` seconds): one keyed by the SHA-256 marbete-code hash and one keyed by client IP. To clear a locked-out budget, delete only the matching key after verifying the intended marbete hash or IP; the keys are `mfa_device_request:marbete:<sha256>` and `mfa_device_request:ip:<addr>`:
+
+```bash
+redis-cli DEL 'mfa_device_request:marbete:<sha256>'
+redis-cli DEL 'mfa_device_request:ip:<addr>'
+```
+
+`<sha256>` is the lowercase SHA-256 hash of the marbete code (never put the raw code in the key); `<addr>` is the client IP recorded for the request. Delete the relevant one-key command only, not both budgets indiscriminately.
 
 ### Device assignment (admin + OTP)
 

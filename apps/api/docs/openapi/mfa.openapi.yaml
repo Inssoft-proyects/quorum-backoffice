@@ -197,6 +197,163 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DenyEnvelope' }
+  /api/v1/mfa/device-requests:
+    post:
+      tags: [mfa]
+      operationId: mfaCreateDeviceRequest
+      summary: Solicita autorización de un dispositivo (estudiante)
+      description: |
+        Sin HMAC S2S. El marbete es la prueba del estudiante y se aplican límites por
+        marbete e IP. Crear una solicitud no concede acceso; requiere aprobación de
+        administrador para que el dispositivo entre a la lista blanca.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateDeviceRequestBody' }
+      responses:
+        '200':
+          description: Solicitud pendiente idempotente o dispositivo ya autorizado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceRequestStateResponse' }
+        '201':
+          description: Solicitud creada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceRequestStateResponse' }
+        '400':
+          description: Request inválido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '401':
+          description: Marbete desconocido o estudiante inactivo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DenyEnvelope' }
+        '409':
+          description: Otro marbete ya tiene una solicitud pendiente para este serial.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '429':
+          description: Límite de solicitudes excedido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RateLimitEnvelope' }
+    get:
+      tags: [mfa]
+      operationId: mfaListDeviceRequests
+      summary: Lista solicitudes de dispositivos (operador)
+      description: Requiere sesión de backoffice y rol `auditor`.
+      parameters:
+        - in: query
+          name: status
+          schema: { type: string, enum: [pending, approved, rejected] }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: Cola paginada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListDeviceRequestsResponse' }
+        '401':
+          description: Sesión requerida.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '403':
+          description: Rol insuficiente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  /api/v1/mfa/device-requests/{request_id}:
+    get:
+      tags: [mfa]
+      operationId: mfaGetDeviceRequest
+      summary: Consulta el estado de una solicitud (estudiante)
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: serial_number
+          required: true
+          schema: { type: string, minLength: 3, maxLength: 128 }
+      responses:
+        '200':
+          description: Estado de la solicitud.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceRequestStateResponse' }
+        '400':
+          description: Query inválida.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '404':
+          description: '`deny.request_unknown`; la app debe limpiar su estado local.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DenyEnvelope' }
+  /api/v1/mfa/device-requests/{request_id}/decision:
+    post:
+      tags: [mfa]
+      operationId: mfaDecideDeviceRequest
+      summary: Aprueba o rechaza una solicitud (administrador)
+      description: Requiere sesión de backoffice, rol `admin` y OTP en `X-OTP-Code` (scope `device_request.decide`).
+      parameters:
+        - in: path
+          name: request_id
+          required: true
+          schema: { type: string, format: uuid }
+        - in: header
+          name: X-OTP-Code
+          required: false
+          schema: { type: string, minLength: 6, maxLength: 6 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceRequestDecisionBody' }
+      responses:
+        '200':
+          description: Decisión aplicada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeviceRequestDecisionResponse' }
+        '400':
+          description: Request inválido o falta motivo de rechazo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '401':
+          description: Sesión u OTP requerido/inválido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '403':
+          description: Rol insuficiente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '404':
+          description: Solicitud desconocida.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+        '409':
+          description: La solicitud ya fue decidida.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
 components:
   securitySchemes:
     HMAC:
@@ -205,6 +362,75 @@ components:
       name: Authorization
       description: 'Cabecera HMAC S2S: `Authorization: HMAC <name> <ts> <hex>`'
   schemas:
+    CreateDeviceRequestBody:
+      type: object
+      required: [marbete_code, serial_number]
+      properties:
+        marbete_code: { type: string, minLength: 8, maxLength: 128 }
+        serial_number: { type: string, minLength: 3, maxLength: 128 }
+        brand: { type: string, maxLength: 64 }
+        model: { type: string, maxLength: 128 }
+        os_version: { type: string, maxLength: 64 }
+        app_version: { type: string, maxLength: 64 }
+    DeviceRequestStateResponse:
+      type: object
+      required: [request_id, status, requested_at]
+      properties:
+        request_id: { type: string, format: uuid }
+        status: { type: string, enum: [pending, approved, rejected] }
+        requested_at: { type: string, format: date-time }
+        decided_at: { type: string, format: date-time }
+        queue_ahead: { type: integer, minimum: 0 }
+        queue_total: { type: integer, minimum: 0 }
+        reject_reason: { type: string, nullable: true }
+        reject_comment: { type: string, nullable: true }
+    DeviceRequestDecisionBody:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approve, reject] }
+        reject_reason: { type: string, minLength: 1, maxLength: 120 }
+        reject_comment: { type: string, maxLength: 500 }
+        otp_code: { type: string, minLength: 6, maxLength: 6 }
+    DeviceRequestDecisionResponse:
+      type: object
+      properties:
+        request_id: { type: string, format: uuid }
+        status: { type: string, enum: [approved, rejected] }
+        decided_at: { type: [string, 'null'], format: date-time }
+        dispositivo_id: { type: [integer, 'null'] }
+    ListDeviceRequestsResponse:
+      type: object
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              request_id: { type: string, format: uuid }
+              serial_number: { type: string }
+              brand: { type: [string, 'null'] }
+              model: { type: [string, 'null'] }
+              os_version: { type: [string, 'null'] }
+              app_version: { type: [string, 'null'] }
+              status: { type: string, enum: [pending, approved, rejected] }
+              requested_at: { type: string, format: date-time }
+              decided_at: { type: [string, 'null'], format: date-time }
+              decided_by: { type: [string, 'null'] }
+              reject_reason: { type: [string, 'null'] }
+              reject_comment: { type: [string, 'null'] }
+              marbete_public_uid: { type: string }
+    RateLimitEnvelope:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [rate_limited] }
+        message: { type: string }
+        traceId: { type: string }
+        details: { nullable: true }
     MfaAuthenticateRequest:
       type: object
       required: [marbete_code, serial_number, otp]
