@@ -22,6 +22,15 @@ info:
     hidratada desde Canvas); el gate corre después del estudiante + dispositivo y antes del
     OTP, así que no se quema OTP ni se emite sesión. Errores de forma del request
     devuelven `validation_error` (400).
+
+    Auto-registro de dispositivo: `POST /api/v1/mfa/device-requests` (alumno, sin HMAC:
+    el marbete es la prueba y hay límites por marbete e IP) crea una solicitud en cola que
+    un administrador aprueba o rechaza con
+    `POST /api/v1/mfa/device-requests/{request_id}/decision`; el alumno consulta el estado
+    con `GET /api/v1/mfa/device-requests/{request_id}?serial_number=…`. Crear una solicitud
+    NO concede acceso: el dispositivo solo entra a la lista blanca `dispositivos` tras la
+    aprobación. La lectura responde `404` con `deny.request_unknown` cuando el `request_id`
+    no existe o no corresponde al `serial_number` presentado.
 servers:
   - url: /
     description: Relativo al host que sirve la documentación (backend.* o backoffice.*)
@@ -236,7 +245,7 @@ paths:
           description: Otro marbete ya tiene una solicitud pendiente para este serial.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '429':
           description: Límite de solicitudes excedido.
           content:
@@ -267,12 +276,12 @@ paths:
           description: Sesión requerida.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '403':
           description: Rol insuficiente.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
   /api/v1/mfa/device-requests/{request_id}:
     get:
       tags: [mfa]
@@ -333,27 +342,27 @@ paths:
           description: Request inválido o falta motivo de rechazo.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '401':
-          description: Sesión u OTP requerido/inválido.
+          description: Sesión u OTP requerido/inválido (`unauthorized`, `otp_required`, `otp_invalid`).
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '403':
           description: Rol insuficiente.
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '404':
-          description: Solicitud desconocida.
+          description: Solicitud desconocida (`deny.request_unknown`).
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
         '409':
-          description: La solicitud ya fue decidida.
+          description: La solicitud ya fue decidida (`conflict`).
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+              schema: { $ref: '#/components/schemas/AppErrorEnvelope' }
 components:
   securitySchemes:
     HMAC:
@@ -394,17 +403,19 @@ components:
         otp_code: { type: string, minLength: 6, maxLength: 6 }
     DeviceRequestDecisionResponse:
       type: object
+      required: [request_id, status, decided_at, dispositivo_id]
       properties:
         request_id: { type: string, format: uuid }
         status: { type: string, enum: [approved, rejected] }
         decided_at: { type: [string, 'null'], format: date-time }
-        dispositivo_id: { type: [integer, 'null'] }
+        dispositivo_id: { type: [integer, 'null'], minimum: 0 }
     ListDeviceRequestsResponse:
       type: object
+      required: [total, limit, offset, items]
       properties:
-        total: { type: integer }
-        limit: { type: integer }
-        offset: { type: integer }
+        total: { type: integer, minimum: 0 }
+        limit: { type: integer, minimum: 0 }
+        offset: { type: integer, minimum: 0 }
         items:
           type: array
           items:
@@ -522,6 +533,7 @@ components:
       type: object
       required: [code, message]
       properties:
+        traceId: { type: string }
         code:
           type: string
           enum:
@@ -534,6 +546,9 @@ components:
             - mfa_token_invalid
             - mfa_redirect_origin_not_allowed
             - deny.idp_untrusted
+            - deny.request_unknown
+            - mfa_session_kind_invalid
+            - unauthorized
         message: { type: string }
         details: { nullable: true }
     ErrorEnvelope:
@@ -543,3 +558,16 @@ components:
         code: { type: string, enum: [validation_error] }
         message: { type: string }
         details: { nullable: true }
+        traceId: { type: string }
+    AppErrorEnvelope:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+          description: >-
+            Código estable del error (`conflict`, `unauthorized`, `forbidden`,
+            `not_found`, `otp_required`, `otp_invalid`, `internal`, …).
+        message: { type: string }
+        details: { nullable: true }
+        traceId: { type: string }
