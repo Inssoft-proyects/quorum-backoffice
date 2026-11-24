@@ -52,6 +52,7 @@ import {
   DeviceRequestAdminListResponse,
   DeviceRequestDecisionBody,
   DeviceRequestDecisionResponse,
+  DeviceRequestOtpHeader,
   DeviceRequestStateQuery,
   DeviceRequestStateResponse,
   ListDeviceRequestsFilter,
@@ -291,6 +292,7 @@ export async function registerDeviceRequestAdminRoutes(app: FastifyInstance): Pr
       preHandler: requireRole('admin'),
       schema: {
         body: DeviceRequestDecisionBody,
+        headers: DeviceRequestOtpHeader,
         response: {
           200: DeviceRequestDecisionResponse,
           400: AppErrorEnvelope,

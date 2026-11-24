@@ -99,11 +99,18 @@ function toYaml(value: YamlValue, indent = 0): string {
     if (value.length === 0) return '[]';
     const lines: string[] = [];
     for (const item of value) {
-      const inner = toYaml(item, indent + 1);
-      if (typeof item === 'object' && item !== null) {
-        lines.push(`${pad}- ${inner.startsWith('  ') ? '' : ''}${inner.replace(/^  /, '')}`);
+      if (item !== null && typeof item === 'object' && !Array.isArray(item)) {
+        // A mapping inside a sequence: the first key goes right after the
+        // dash and the remaining keys are indented one level deeper, so
+        // the emitted YAML stays parseable:
+        //   - name: id
+        //     in: path
+        const inner = toYaml(item, indent + 1).split('\n');
+        const first = inner[0] ?? '';
+        lines.push(`${pad}- ${first.slice(pad.length + 2)}`);
+        for (const line of inner.slice(1)) lines.push(line);
       } else {
-        lines.push(`${pad}- ${inner}`);
+        lines.push(`${pad}- ${toYaml(item, indent + 1)}`);
       }
     }
     return '\n' + lines.join('\n');

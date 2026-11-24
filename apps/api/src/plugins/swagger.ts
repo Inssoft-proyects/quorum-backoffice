@@ -52,6 +52,13 @@ import {
 } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';
+import {
+  CreateDeviceRequestBody,
+  DeviceRequestAdminListResponse,
+  DeviceRequestDecisionBody,
+  DeviceRequestDecisionResponse,
+  DeviceRequestStateResponse,
+} from '@quorum-backoffice/shared';
 
 // ---------------------------------------------------------------------------
 // Envelope Zod schemas (component-level, not bound to a request body)
@@ -227,7 +234,21 @@ async function plugin(app: FastifyInstance): Promise<void> {
     // hand-authored YAML (single source of truth under
     // `components.schemas`).
     transformObject: createJsonSchemaTransformObject({
-      schemas: { ErrorEnvelope, DenyEnvelope },
+      schemas: {
+        ErrorEnvelope,
+        DenyEnvelope,
+        // The device-request surface publishes its DTOs as named
+        // components too, so the generated document reads like the
+        // hand-authored `mfa.openapi.yaml` (which is the document the
+        // mobile client integrates against).
+        CreateDeviceRequestBody,
+        DeviceRequestStateResponse,
+        DeviceRequestDecisionBody,
+        DeviceRequestDecisionResponse,
+        DeviceRequestAdminListResponse,
+        RateLimitEnvelope,
+        AppErrorEnvelope,
+      },
     }),
     // Hide routes that don't declare a schema so the document stays
     // focused on the curated MFA surface until other slices opt-in.

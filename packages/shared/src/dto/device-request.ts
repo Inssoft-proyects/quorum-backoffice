@@ -142,6 +142,23 @@ export const DeviceRequestStateQuery = z.object({
 });
 export type DeviceRequestStateQuery = z.infer<typeof DeviceRequestStateQuery>;
 
+/**
+ * The operator OTP travels in the `X-OTP-Code` header (the header used
+ * by every other destructive surface of the API). The schema is
+ * declared so the generated OpenAPI document publishes it as a header
+ * parameter; the runtime validation stays on the service (the handler
+ * reads the header directly).
+ */
+export const DeviceRequestOtpHeader = z.object({
+  'x-otp-code': z
+    .string()
+    .trim()
+    .transform((v) => v.toUpperCase())
+    .pipe(z.string().length(6, 'otp_code must be 6 chars'))
+    .optional(),
+});
+export type DeviceRequestOtpHeader = z.infer<typeof DeviceRequestOtpHeader>;
+
 // ---------------------------------------------------------------------------
 // DeviceRequestDecisionBody
 // ---------------------------------------------------------------------------
