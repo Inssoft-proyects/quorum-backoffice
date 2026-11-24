@@ -49,7 +49,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import {
   CreateDeviceRequestBody,
+  DeviceRequestAdminListResponse,
   DeviceRequestDecisionBody,
+  DeviceRequestDecisionResponse,
   DeviceRequestStateQuery,
   DeviceRequestStateResponse,
   ListDeviceRequestsFilter,
@@ -113,6 +115,7 @@ function getStudentService(app: FastifyInstance): MfaDeviceRequestService {
 function getAdminService(app: FastifyInstance): DeviceRequestAdminService {
   return new DeviceRequestAdminService({
     pool: app.pg as unknown as import('pg').Pool,
+    tx: app.pg.tx,
     log: app.log,
     otp: app.otpClient,
   });
@@ -256,15 +259,7 @@ export async function registerDeviceRequestAdminRoutes(app: FastifyInstance): Pr
       schema: {
         querystring: ListDeviceRequestsFilter,
         response: {
-          200: {
-            type: 'object',
-            properties: {
-              total: { type: 'number' },
-              limit: { type: 'number' },
-              offset: { type: 'number' },
-              items: { type: 'array', items: { type: 'object' } },
-            },
-          },
+          200: DeviceRequestAdminListResponse,
           401: AppErrorEnvelope,
           403: AppErrorEnvelope,
         },
@@ -293,15 +288,7 @@ export async function registerDeviceRequestAdminRoutes(app: FastifyInstance): Pr
       schema: {
         body: DeviceRequestDecisionBody,
         response: {
-          200: {
-            type: 'object',
-            properties: {
-              request_id: { type: 'string' },
-              status: { type: 'string' },
-              decided_at: { type: 'string' },
-              dispositivo_id: { type: 'number' },
-            },
-          },
+          200: DeviceRequestDecisionResponse,
           400: AppErrorEnvelope,
           401: AppErrorEnvelope,
           403: AppErrorEnvelope,

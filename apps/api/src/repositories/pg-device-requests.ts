@@ -121,8 +121,8 @@ export class PgDeviceRequestRepo {
       `INSERT INTO device_requests
          (marbete_id, student_id, serial_number, brand, model, os_version, app_version,
           status, decided_at, decided_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-               CASE WHEN $8 = 'pending' THEN NULL ELSE now() END,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::device_request_status,
+               CASE WHEN $8::text = 'pending' THEN NULL ELSE now() END,
                $9)
        ON CONFLICT (serial_number) WHERE status = 'pending' DO NOTHING
        RETURNING id, request_id, marbete_id, student_id, serial_number, brand, model,
@@ -263,12 +263,12 @@ export class PgDeviceRequestRepo {
   async decide(args: DeviceRequestDecisionArgs): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
       `UPDATE device_requests
-          SET status = CASE WHEN $2 = 'approve' THEN 'approved'::device_request_status
+          SET status = CASE WHEN $2::text = 'approve' THEN 'approved'::device_request_status
                             ELSE 'rejected'::device_request_status END,
               decided_at = now(),
               decided_by = $3,
-              reject_reason = CASE WHEN $2 = 'approve' THEN NULL ELSE $4 END,
-              reject_comment = CASE WHEN $2 = 'approve' THEN NULL ELSE $5 END
+              reject_reason = CASE WHEN $2::text = 'approve' THEN NULL ELSE $4 END,
+              reject_comment = CASE WHEN $2::text = 'approve' THEN NULL ELSE $5 END
         WHERE request_id = $1
           AND status = 'pending'
         RETURNING id, request_id, marbete_id, student_id, serial_number, brand, model,

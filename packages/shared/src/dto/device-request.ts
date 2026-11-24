@@ -190,21 +190,38 @@ export type ListDeviceRequestsFilter = z.infer<typeof ListDeviceRequestsFilter>;
 // The administrator queue carries the operational fields the student
 // response deliberately omits (the marbete the request belongs to and
 // the operator that decided it).
-export interface DeviceRequestAdminItem {
-  request_id: string;
-  serial_number: string;
-  brand: string | null;
-  model: string | null;
-  os_version: string | null;
-  app_version: string | null;
-  status: DeviceRequestStatus;
-  requested_at: string;
-  decided_at: string | null;
-  decided_by: string | null;
-  reject_reason: string | null;
-  reject_comment: string | null;
-  marbete_public_uid: string;
-}
+export const DeviceRequestAdminItem = z.object({
+  request_id: z.string().uuid(),
+  serial_number: z.string(),
+  brand: z.string().nullable(),
+  model: z.string().nullable(),
+  os_version: z.string().nullable(),
+  app_version: z.string().nullable(),
+  status: DeviceRequestStatus,
+  requested_at: z.string().datetime(),
+  decided_at: z.string().datetime().nullable(),
+  decided_by: z.string().nullable(),
+  reject_reason: z.string().nullable(),
+  reject_comment: z.string().nullable(),
+  marbete_public_uid: z.string(),
+});
+export type DeviceRequestAdminItem = z.infer<typeof DeviceRequestAdminItem>;
+
+export const DeviceRequestAdminListResponse = z.object({
+  total: z.number().int().nonnegative(),
+  limit: z.number().int().nonnegative(),
+  offset: z.number().int().nonnegative(),
+  items: z.array(DeviceRequestAdminItem),
+});
+export type DeviceRequestAdminListResponse = z.infer<typeof DeviceRequestAdminListResponse>;
+
+export const DeviceRequestDecisionResponse = z.object({
+  request_id: z.string().uuid(),
+  status: z.enum(['approved', 'rejected']),
+  decided_at: z.string().datetime().nullable(),
+  dispositivo_id: z.number().int().positive().nullable(),
+});
+export type DeviceRequestDecisionResponse = z.infer<typeof DeviceRequestDecisionResponse>;
 
 export interface ListDeviceRequestsResponse {
   total: number;

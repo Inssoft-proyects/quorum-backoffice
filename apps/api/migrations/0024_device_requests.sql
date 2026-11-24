@@ -28,9 +28,19 @@
 
 BEGIN;
 
-CREATE TYPE device_request_status AS ENUM ('pending', 'approved', 'rejected');
+-- The enum is created defensively: the integration suites drop the
+-- tables and re-run the whole migration set, and dropping a table does
+-- NOT drop the enum that a later migration would recreate. The
+-- duplicate_object guard keeps the migration re-appliable.
+DO $$
+BEGIN
+  CREATE TYPE device_request_status AS ENUM ('pending', 'approved', 'rejected');
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END
+$$;
 
-CREATE TABLE device_requests (
+CREATE TABLE IF NOT EXISTS device_requests (
   id              BIGSERIAL   PRIMARY KEY,
   request_id      UUID        NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   marbete_id      BIGINT      NOT NULL REFERENCES marbetes(id),
@@ -51,17 +61,17 @@ CREATE TABLE device_requests (
 -- One pending request per device serial. The index is PARTIAL on
 -- `status = 'pending'` so decided requests (approved / rejected) never
 -- block a fresh request for the same serial.
-CREATE UNIQUE INDEX uq_device_requests_pending_serial
+CREATE UNIQUE INDEX IF NOT EXISTS uq_device_requests_pending_serial
   ON device_requests(serial_number)
   WHERE status = 'pending';
 
 -- Queue ordering: the FIFO read path counts `pending` rows ordered by
 -- (requested_at, id) and compares them against the request being read.
-CREATE INDEX idx_device_requests_queue
+CREATE INDEX IF NOT EXISTS idx_device_requests_queue
   ON device_requests(status, requested_at, id);
 
-CREATE INDEX idx_device_requests_marbete ON device_requests(marbete_id);
-CREATE INDEX idx_device_requests_serial  ON device_requests(serial_number);
+CREATE INDEX IF NOT EXISTS idx_device_requests_marbete ON device_requests(marbete_id);
+CREATE INDEX IF NOT EXISTS idx_device_requests_serial  ON device_requests(serial_number);
 
 COMMENT ON TABLE device_requests IS
   'Student-initiated device registration requests awaiting administrator review. Approval promotes the device into the `dispositivos` allowlist.';

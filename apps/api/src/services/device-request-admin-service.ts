@@ -107,7 +107,19 @@ export interface DeviceRequestDecisionResult {
 }
 
 export interface DeviceRequestAdminDeps {
+  /**
+   * The pool-like client used for the reads that happen OUTSIDE the
+   * transaction (the request lookup). The API decorates the instance
+   * with `app.pg`, whose `query` signature matches `pg.Pool`.
+   */
   pool: pg.Pool;
+  /**
+   * Transaction runner. The API exposes `app.pg.tx(fn)`, which opens a
+   * client, runs the callback inside BEGIN/COMMIT and releases it. The
+   * device-row write and the request decision MUST land together, so
+   * the whole decision runs inside this callback.
+   */
+  tx: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
   log: DeviceRequestLogger;
   otp: OtpClient;
   repoFactory?: (client: pg.Pool | pg.PoolClient) => DeviceRequestAdminRepoLike;
@@ -120,6 +132,7 @@ export interface DeviceRequestAdminDeps {
 
 export class DeviceRequestAdminService {
   private readonly pool: pg.Pool;
+  private readonly tx: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
   private readonly log: DeviceRequestLogger;
   private readonly otp: OtpClient;
   private readonly repoFactory: (client: pg.Pool | pg.PoolClient) => DeviceRequestAdminRepoLike;
@@ -129,6 +142,7 @@ export class DeviceRequestAdminService {
 
   constructor(deps: DeviceRequestAdminDeps) {
     this.pool = deps.pool;
+    this.tx = deps.tx;
     this.log = deps.log;
     this.otp = deps.otp;
     this.repoFactory = deps.repoFactory ?? ((client) => new PgDeviceRequestRepo(client));
@@ -224,17 +238,15 @@ export class DeviceRequestAdminService {
     // network call to quorum-otp and must not hold a DB transaction.
     const otpId = await this.verifyOtp(actor, input.otpCode);
 
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
-
+    return this.tx(async (client) => {
+      const txRepo = this.repoFactory(client);
       let dispositivoId: number | null = null;
 
       if (input.decision === 'approve') {
         dispositivoId = await this.promoteDevice(client, existing, actor);
       }
 
-      const decided = await repo.decide({
+      const decided = await txRepo.decide({
         requestId,
         decision: input.decision,
         decidedBy: actor,
@@ -262,20 +274,13 @@ export class DeviceRequestAdminService {
         userAgent: meta.userAgent ?? null,
       });
 
-      await client.query('COMMIT');
-
       return {
         requestId: decided.request_id,
         status: decided.status === 'approved' ? 'approved' : 'rejected',
         decidedAt: decided.decided_at,
         dispositivoId,
       };
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw err;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   // -------------------------------------------------------------------------
