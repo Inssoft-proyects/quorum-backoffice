@@ -109,6 +109,15 @@ export interface EnrollmentClosedResponse {
   cerrado_en: string;
 }
 
+/**
+ * D2 one-click revocation. Distinct from {@link EnrollmentClosedResponse} so the
+ * operator (and the generated document) can tell "closed after use" from
+ * "revoked because something went wrong", which carries who did it.
+ */
+export interface EnrollmentRevokedResponse {
+  revocado_en: string;
+}
+
 // Path param for every /registros/{id} route.
 export const EnrollmentIdParam = z.object({
   id: z.string().uuid(),

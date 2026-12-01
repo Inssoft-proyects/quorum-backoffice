@@ -173,9 +173,19 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         '200':
-          {
-            description: 'Registration revoked; service response example: revoked_at 2026-12-01T12:07:00Z.',
-          }
+          description: Registration revoked. Revocation is terminal and invalidates every live chain.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [revocado_en]
+                properties:
+                  revocado_en:
+                    type: string
+                    format: date-time
+                    description: Instant the registro was revoked.
+              example:
+                revocado_en: '2026-12-01T12:07:00Z'
         '401': { description: Session required (unauthorized). }
         '403': { description: Admin role required (forbidden). }
         '410': { description: Registration is no longer revocable (deny.registro_expirado). }

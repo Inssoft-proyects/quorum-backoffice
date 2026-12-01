@@ -33,6 +33,7 @@ import type {
   EnrollmentClosedResponse,
   EnrollmentIssuedResponse,
   EnrollmentListResponse,
+  EnrollmentRevokedResponse,
   EnrollmentSummary,
   RegisterDeviceRequest,
   RegisterDeviceResponse,
@@ -323,7 +324,7 @@ export class DeviceEnrollmentService {
     registroId: string,
     actor: EnrollmentActor,
     meta: EnrollmentMeta = {},
-  ): Promise<EnrollmentClosedResponse> {
+  ): Promise<EnrollmentRevokedResponse> {
     const row = await this.requireEnrollment(registroId);
     await this.assertIssuerStillAdmin(actor);
 
@@ -338,7 +339,7 @@ export class DeviceEnrollmentService {
       meta,
     });
 
-    return { cerrado_en: (revoked.revoked_at ?? new Date()).toISOString() };
+    return { revocado_en: (revoked.revoked_at ?? new Date()).toISOString() };
   }
 
   // ---- reads -------------------------------------------------------------
