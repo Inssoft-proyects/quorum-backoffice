@@ -107,6 +107,34 @@ const ConfigSchema = z.object({
   DEVICE_REQUEST_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
   DEVICE_REQUEST_RATE_LIMIT_IP_MAX: z.coerce.number().int().positive().default(200),
+
+  // -------------------------------------------------------------------------
+  // Device enrollment (registration plane, NOT the access plane)
+  // -------------------------------------------------------------------------
+  //
+  // Optional dedicated secret for the per-window enrollment chain. When it is
+  // absent the service derives a SEPARATE sub-key from SESSION_SECRET with a
+  // fixed label, so the chain key is never the session key itself and no
+  // existing deployment has to add an environment variable to boot. Setting it
+  // explicitly is recommended for production.
+  DEVICE_ENROLLMENT_CHAIN_SECRET: z.string().min(16).optional(),
+  /** Default life of a registro when the operator does not choose one (D2). */
+  DEVICE_ENROLLMENT_DEFAULT_TTL_MINUTES: z.coerce.number().int().min(5).max(480).default(30),
+  /** Hard ceiling for a registro, mirrored by the DB CHECK on expires_at. */
+  DEVICE_ENROLLMENT_MAX_TTL_MINUTES: z.coerce.number().int().min(5).max(480).default(480),
+  /** Default quota of devices per registro (D3). */
+  DEVICE_ENROLLMENT_DEFAULT_MAX_EQUIPOS: z.coerce.number().int().min(1).max(50).default(10),
+  /**
+   * Anti-abuse ceiling per IP for the two no-session redemptions. Deliberately
+   * wide: the real budget is per registro (D3). A classroom behind one NAT
+   * must never be throttled by this net.
+   */
+  DEVICE_ENROLLMENT_IP_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(500),
+  DEVICE_ENROLLMENT_IP_RATE_LIMIT_WINDOW_SECONDS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(300),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;
