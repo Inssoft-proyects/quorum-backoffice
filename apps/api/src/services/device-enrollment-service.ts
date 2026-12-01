@@ -401,6 +401,15 @@ export class DeviceEnrollmentService {
   }
 
   /**
+   * Public entry point for the assignment service: verifies a redemption chain
+   * and returns the registro it authorizes. Kept as a thin delegate so the
+   * window rules live in exactly one place.
+   */
+  async validateChainForRedemption(registroId: string, chain: string): Promise<EnrollmentRow> {
+    return this.requireChain(registroId, chain);
+  }
+
+  /**
    * Verifies the chain for a redemption and returns the registro it belongs
    * to. Malformed, stale, forged and foreign chains all collapse into
    * `deny.cadena_invalida` so the client can only re-scan.

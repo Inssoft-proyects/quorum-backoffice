@@ -32,6 +32,7 @@ import swaggerPlugin from './plugins/swagger';
 import { registerHealthRoutes } from './routes/health';
 import { registerMarbetesRoutes } from './routes/marbetes';
 import { registerDispositivosRoutes } from './routes/dispositivos';
+import { registerDeviceEnrollmentRoutes } from './routes/device-enrollments';
 import { registerAuditRoutes } from './routes/audit';
 import { registerAuthRoutes } from './routes/auth';
 import { registerStudentsRoutes } from './routes/students';
@@ -119,6 +120,7 @@ export async function buildApp(overrides?: {
   await registerHealthRoutes(app as unknown as FastifyInstance);
   await registerMarbetesRoutes(app as unknown as FastifyInstance);
   await registerDispositivosRoutes(app as unknown as FastifyInstance);
+  await registerDeviceEnrollmentRoutes(app as unknown as FastifyInstance);
   await registerAuditRoutes(app as unknown as FastifyInstance);
   await registerAuthRoutes(app as unknown as FastifyInstance);
   await registerStudentsRoutes(app as unknown as FastifyInstance);

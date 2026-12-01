@@ -114,6 +114,16 @@ export const DenyEnvelope = z.object({
     // (missing, or bound to a different device serial). The mobile app
     // treats it as "clean your local state".
     'deny.request_unknown',
+    // Device enrollment (registration plane). The two no-session redemptions
+    // answer with these and nothing else: the app can only re-scan, re-ask the
+    // administrator, or free a slot. They never carry the serial or the code.
+    'deny.registro_unknown',
+    'deny.registro_agotado',
+    'deny.registro_expirado',
+    'deny.cadena_invalida',
+    'deny.serial_fuera_del_registro',
+    'deny.marbete_ya_asignado',
+    'deny.equipo_ya_asignado',
     'mfa_token_invalid',
     'mfa_redirect_origin_not_allowed',
     'mfa_session_kind_invalid',
