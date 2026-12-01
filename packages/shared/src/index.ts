@@ -11,3 +11,4 @@ export * from './dto/access-decision';
 export * from './dto/mfa';
 export * from './dto/student';
 export * from './dto/device-request';
+export * from './dto/device-enrollment';
