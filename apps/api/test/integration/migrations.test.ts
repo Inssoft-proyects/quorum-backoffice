@@ -28,6 +28,9 @@ describe('migrations runner (integration, real PG)', () => {
     await ensureMigrationsTable(pool);
     // Clean before each test run so re-runs are deterministic.
     await pool.query(`
+      DROP TABLE IF EXISTS device_enrollment_devices CASCADE;
+      DROP TABLE IF EXISTS device_enrollments CASCADE;
+      DROP TABLE IF EXISTS device_assignments CASCADE;
       DROP TABLE IF EXISTS device_requests CASCADE;
       DROP TABLE IF EXISTS audit_log CASCADE;
       DROP TABLE IF EXISTS dispositivos CASCADE;
@@ -35,6 +38,8 @@ describe('migrations runner (integration, real PG)', () => {
       DROP TABLE IF EXISTS sessions CASCADE;
       DROP TABLE IF EXISTS students_cache CASCADE;
       DROP TABLE IF EXISTS users CASCADE;
+      DROP TYPE IF EXISTS device_enrollment_status CASCADE;
+      DROP TYPE IF EXISTS device_assignment_status CASCADE;
       DROP TYPE IF EXISTS device_request_status CASCADE;
       DROP TYPE IF EXISTS audit_action CASCADE;
       DROP TYPE IF EXISTS dispositivo_status CASCADE;
@@ -76,6 +81,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0023_audit_action_auth_verify_service.sql',
       '0024_device_requests.sql',
       '0025_audit_action_device_request.sql',
+      '0026_device_enrollments.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -109,6 +115,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0023_audit_action_auth_verify_service.sql',
       '0024_device_requests.sql',
       '0025_audit_action_device_request.sql',
+      '0026_device_enrollments.sql',
     ]);
   });
 
@@ -226,6 +233,71 @@ describe('migrations runner (integration, real PG)', () => {
     expect(labels).toEqual(expect.arrayContaining([
       'device_request.create', 'device_request.approve', 'device_request.reject',
     ]));
+  });
+
+  it('0026 creates the device enrollment plane and its idempotency spine', async () => {
+    // The enrollment plane is SEPARATE from the access plane: these tables
+    // must exist alongside `device_requests` without altering it.
+    const tables = await pool.query<{ tablename: string }>(
+      `SELECT tablename FROM pg_tables
+        WHERE schemaname = 'public'
+          AND tablename IN ('device_enrollments','device_enrollment_devices')
+        ORDER BY tablename`,
+    );
+    expect(tables.rows.map((row) => row.tablename)).toEqual([
+      'device_enrollment_devices',
+      'device_enrollments',
+    ]);
+
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'device_enrollments'
+        ORDER BY ordinal_position`,
+    );
+    expect(columns.rows.map((row) => row.column_name)).toEqual([
+      'id', 'registro_id', 'actor_id', 'role_at_issue', 'nonce', 'lote', 'status',
+      'max_equipos', 'equipos_registrados', 'issued_at', 'expires_at', 'closed_at',
+      'revoked_at', 'revoked_by',
+    ]);
+
+    const statuses = await pool.query<{ enum_label: string }>(
+      "SELECT unnest(enum_range(NULL::device_enrollment_status))::text AS enum_label",
+    );
+    expect(statuses.rows.map((row) => row.enum_label)).toEqual(['open', 'closed', 'revoked']);
+
+    const indexes = await pool.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes
+        WHERE schemaname = 'public'
+          AND indexname IN (
+            'uq_device_enrollment_devices_pair',
+            'uq_device_enrollment_devices_dispositivo',
+            'idx_device_enrollments_open'
+          )
+        ORDER BY indexname`,
+    );
+    expect(indexes.rows.map((row) => row.indexname)).toEqual([
+      'idx_device_enrollments_open',
+      'uq_device_enrollment_devices_dispositivo',
+      'uq_device_enrollment_devices_pair',
+    ]);
+  });
+
+  it('0026 enforces the 1..50 quota bound at the database level', async () => {
+    // D3: quota is per registro and bounded. The bound is a CHECK, so an
+    // out-of-range value is rejected by PostgreSQL, not only by Zod.
+    await expect(
+      pool.query(
+        `INSERT INTO device_enrollments (actor_id, role_at_issue, nonce, expires_at, max_equipos)
+         VALUES ('t', 'admin', 'n', now() + interval '5 minutes', 51)`,
+      ),
+    ).rejects.toThrow(/chk_device_enrollments_max_equipos/);
+
+    await expect(
+      pool.query(
+        `INSERT INTO device_enrollments (actor_id, role_at_issue, nonce, expires_at, max_equipos)
+         VALUES ('t', 'admin', 'n', now() + interval '5 minutes', 0)`,
+      ),
+    ).rejects.toThrow(/chk_device_enrollments_max_equipos/);
   });
 
   it('audit_log UPDATE/DELETE revoked from PUBLIC in ACL', async () => {
