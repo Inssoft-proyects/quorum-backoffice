@@ -204,6 +204,18 @@ Cada una con la evidencia que la forzó; ninguna reabre D1–D12.
    que lee la cámara.
 7. **`ENDPOINTS.md` no existía.** T16 lo daba por existente; se crea como índice de endpoints del suite.
 
+8. **Cerrar y revocar usan `dispositivo.update`.** D10 fija cinco etiquetas para emitir, registrar, entregar, devolver y
+   reemplazar; ninguna corresponde a cerrar o revocar. Se audita `dispositivo.update` con `transition` en el payload en
+   lugar de inventar una etiqueta que exigiría una migración del enum no autorizada.
+9. **Límite conocido: el reemplazo no es transaccional.** `replaceCurrentDelivery` resuelve el marbete antes de liberar la
+   entrega vigente —así un código inválido ya no deja al equipo sin entrega—, pero la liberación y el insert posterior no
+   comparten transacción: si el insert falla, el equipo queda sin entrega vigente. La ruta de reemplazo no está expuesta
+   todavía en HTTP. Corrección pendiente: ejecutar ambas escrituras con `PgDeviceEnrollmentRepo(client)` dentro de una
+   transacción.
+10. **S6 queda PARTIAL por diseño.** El flujo crea el alumno a partir del SIS con `canvas_user_id NULL` y reporta
+    `alta_pendiente`, pero la creación del alumno en Canvas no está implementada: no aparece en el bloque `## API` del
+    documento y exigiría el cliente de Canvas y un endpoint propio. Hoy la carencia se marca, no se silencia.
+
 ## Log
 
 - **L1** (petición original, textual): "Necesito que me ayudes, así como hicimos para el endpoint para la entrega de los datos de cursos, ahora necesitamos un endpoint para cubrir todo un customer journey, que es como sigue: - Desde el Rol de Administrador desde la aplicación Web o para un usuario en la aplicación móvil con rol de administrador, presentar un QR que permita identificar al administrador - Cuando, desde la aplicación móvil lee el QR del administrador, en automático toma todos los datos del número de serie y lo registra como dispositivo aprobado - Acto seguido, pregunta la App si desea asociarlo a algún marbete, si responde que si, solicita leer el marbete y con esos datos se pida al endpoint con todo el nivel de seguridad para que asocie el dispositivo recien registrado con el marbete del alumno asociado. De ese admin journey, permitirá dar de alta dispositivos y en su caso alta y asociarlos con los marbetes, rápidamente y sin tener que transescribir datos. Todo es por medio de la Aplicación Móvil."
