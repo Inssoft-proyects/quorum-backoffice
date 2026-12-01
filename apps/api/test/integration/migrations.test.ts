@@ -82,6 +82,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0024_device_requests.sql',
       '0025_audit_action_device_request.sql',
       '0026_device_enrollments.sql',
+      '0027_device_assignments.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -116,6 +117,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0024_device_requests.sql',
       '0025_audit_action_device_request.sql',
       '0026_device_enrollments.sql',
+      '0027_device_assignments.sql',
     ]);
   });
 
@@ -298,6 +300,92 @@ describe('migrations runner (integration, real PG)', () => {
          VALUES ('t', 'admin', 'n', now() + interval '5 minutes', 0)`,
       ),
     ).rejects.toThrow(/chk_device_enrollments_max_equipos/);
+  });
+
+  it('0027 creates the delivery log with one current delivery per device and per marbete', async () => {
+    const columns = await pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'device_assignments'
+        ORDER BY ordinal_position`,
+    );
+    expect(columns.rows.map((row) => row.column_name)).toEqual([
+      'id', 'dispositivo_id', 'marbete_id', 'student_id', 'enrollment_id', 'estado',
+      'entregado_en', 'entregado_por', 'alta_pendiente', 'devuelto_en', 'devuelto_por',
+      'motivo_devolucion', 'created_at',
+    ]);
+
+    const statuses = await pool.query<{ enum_label: string }>(
+      "SELECT unnest(enum_range(NULL::device_assignment_status))::text AS enum_label",
+    );
+    expect(statuses.rows.map((row) => row.enum_label)).toEqual(
+      ['entregado', 'devuelto', 'perdido'],
+    );
+
+    const student = await pool.query<{ id: string }>(
+      `INSERT INTO students_cache (canvas_user_id, full_name, email)
+       VALUES (990027, 'T2 Student', 't2@example.test') RETURNING id`,
+    );
+    const studentId = student.rows[0]!.id;
+    const marbeteA = await pool.query<{ id: string }>(
+      `INSERT INTO marbetes (public_uid, code_hash, created_by)
+       VALUES ('SIS990027A', repeat('a', 64), 'test') RETURNING id`,
+    );
+    const marbeteB = await pool.query<{ id: string }>(
+      `INSERT INTO marbetes (public_uid, code_hash, created_by)
+       VALUES ('SIS990027B', repeat('b', 64), 'test') RETURNING id`,
+    );
+    const deviceA = await pool.query<{ id: string }>(
+      `INSERT INTO dispositivos (serial_number, created_by)
+       VALUES ('T2-SERIAL-A', 'test') RETURNING id`,
+    );
+    const deviceB = await pool.query<{ id: string }>(
+      `INSERT INTO dispositivos (serial_number, created_by)
+       VALUES ('T2-SERIAL-B', 'test') RETURNING id`,
+    );
+    const [marbeteAId, marbeteBId] = [marbeteA.rows[0]!.id, marbeteB.rows[0]!.id];
+    const [deviceAId, deviceBId] = [deviceA.rows[0]!.id, deviceB.rows[0]!.id];
+
+    const deliver = (dispositivoId: string, marbeteId: string) =>
+      pool.query(
+        `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por)
+         VALUES ($1, $2, $3, 't2@example.test')`,
+        [dispositivoId, marbeteId, studentId],
+      );
+
+    try {
+      await deliver(deviceAId, marbeteAId);
+
+      // The same device cannot hold two current deliveries.
+      await expect(deliver(deviceAId, marbeteBId)).rejects.toThrow(
+        /uq_device_assignments_current_dispositivo/,
+      );
+      // The same marbete cannot be handed out twice.
+      await expect(deliver(deviceBId, marbeteAId)).rejects.toThrow(
+        /uq_device_assignments_current_marbete/,
+      );
+
+      // Returning frees both slots: the marbete can be delivered again.
+      await pool.query(
+        `UPDATE device_assignments SET estado = 'devuelto', devuelto_en = now(),
+                motivo_devolucion = 'T2 check' WHERE dispositivo_id = $1`,
+        [deviceAId],
+      );
+      await expect(deliver(deviceBId, marbeteAId)).resolves.toBeDefined();
+
+      // A return without a reason is rejected by the constraint, not only by Zod.
+      await expect(
+        pool.query(`UPDATE device_assignments SET estado = 'devuelto', devuelto_en = now()`),
+      ).rejects.toThrow(/chk_device_assignments_returned_fields/);
+    } finally {
+      await pool.query('DELETE FROM device_assignments WHERE student_id = $1', [studentId]);
+      await pool.query('DELETE FROM dispositivos WHERE id = ANY($1::bigint[])', [
+        [deviceAId, deviceBId],
+      ]);
+      await pool.query('DELETE FROM marbetes WHERE id = ANY($1::bigint[])', [
+        [marbeteAId, marbeteBId],
+      ]);
+      await pool.query('DELETE FROM students_cache WHERE id = $1', [studentId]);
+    }
   });
 
   it('audit_log UPDATE/DELETE revoked from PUBLIC in ACL', async () => {
