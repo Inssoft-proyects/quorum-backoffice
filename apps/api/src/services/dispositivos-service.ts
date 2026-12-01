@@ -164,6 +164,51 @@ export class DispositivosService {
     return this.toDetail(row);
   }
 
+  /**
+   * Registers (or reactivates) a device after the enrollment chain has ALREADY
+   * authorized the caller.
+   *
+   * No operator OTP is verified here: the caller proved its authority with the
+   * chain, and this method is only reachable from the enrollment service. The
+   * audit row is written by that caller (`dispositivo.registrado`), not here, so
+   * one human action produces exactly one audit entry.
+   *
+   * Idempotent by serial: an active row is returned untouched, a revoked row is
+   * reactivated exactly like `create` does, and only a genuinely unknown serial
+   * is inserted. No failure path ever puts the serial in the message (D9).
+   */
+  async registerFromEnrollment(
+    input: { serialNumber: string; brand?: string; model?: string },
+    actorId: string,
+    _meta: RequestMeta = {},
+  ): Promise<DispositivoDetailResponse> {
+    const existing = await this.repo.findBySerialNumber(input.serialNumber);
+    if (existing?.status === 'active') return this.toDetail(existing);
+    if (existing) {
+      const row = await this.repo.reactivate(existing.id, {
+        brand: input.brand ?? null,
+        model: input.model ?? null,
+      });
+      if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
+      return this.toDetail(row);
+    }
+    try {
+      const row = await this.repo.insert({
+        serialNumber: input.serialNumber,
+        brand: input.brand ?? null,
+        model: input.model ?? null,
+        createdBy: actorId,
+      });
+      return this.toDetail(row);
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        // Deliberately generic: the serial must never reach an error envelope.
+        throw AppError.conflict('dispositivo registration conflict');
+      }
+      throw err;
+    }
+  }
+
   async update(
     actor: string,
     id: number,

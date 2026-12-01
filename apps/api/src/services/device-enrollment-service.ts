@@ -34,6 +34,8 @@ import type {
   EnrollmentIssuedResponse,
   EnrollmentListResponse,
   EnrollmentSummary,
+  RegisterDeviceRequest,
+  RegisterDeviceResponse,
   UserRole,
 } from '@quorum-backoffice/shared';
 import { AppError } from '../lib/errors';
@@ -45,6 +47,8 @@ import {
 } from '../lib/enrollment-chain';
 import { PgDeviceEnrollmentRepo, type EnrollmentRow } from '../repositories/pg-device-enrollments';
 import { PgUserRepo } from '../repositories/pg-users';
+import { EnrollmentQuotaExceededError } from '../repositories/pg-device-enrollments';
+import { DispositivosService } from './dispositivos-service';
 import { AuditService } from './audit-service';
 import type { OtpClient } from './otp-client';
 
@@ -91,7 +95,7 @@ export interface EnrollmentMeta {
 export interface DeviceEnrollmentServiceDeps {
   pool: pg.Pool;
   log: FastifyBaseLogger;
-  otp: Pick<OtpClient, 'verify'>;
+  otp: OtpClient;
   config: {
     SESSION_SECRET: string;
     DEVICE_ENROLLMENT_CHAIN_SECRET?: string | undefined;
@@ -126,6 +130,7 @@ export class DeviceEnrollmentService {
   private readonly users: UserRepoLike;
   private readonly audit: AuditLike;
   private readonly chainSecret: string;
+  private readonly dispositivos: Pick<DispositivosService, 'registerFromEnrollment'>;
   private readonly now: () => number;
 
   constructor(
@@ -135,11 +140,13 @@ export class DeviceEnrollmentService {
       repo?: EnrollmentRepoLike;
       users?: UserRepoLike;
       audit?: AuditLike;
+      dispositivos?: Pick<DispositivosService, 'registerFromEnrollment'>;
     } = {},
   ) {
     this.repo = options.repo ?? new PgDeviceEnrollmentRepo(deps.pool);
     this.users = options.users ?? new PgUserRepo(deps.pool);
     this.audit = options.audit ?? new AuditService(deps.pool);
+    this.dispositivos = options.dispositivos ?? new DispositivosService(deps);
     this.chainSecret = resolveChainSecret(deps.config);
     this.now = options.now ?? (() => Date.now());
   }
@@ -210,6 +217,73 @@ export class DeviceEnrollmentService {
       expira_en: new Date(exp * 1000).toISOString(),
       equipos_registrados: row.equipos_registrados,
       restantes: Math.max(0, row.max_equipos - row.equipos_registrados),
+    };
+  }
+
+  // ---- E2: redeem a device -----------------------------------------------
+
+  async redeemDevice(
+    registroId: string,
+    req: RegisterDeviceRequest,
+    meta: EnrollmentMeta = {},
+  ): Promise<{ status: 201 | 200; body: RegisterDeviceResponse }> {
+    const row = await this.requireChain(registroId, req.chain);
+    // `requireChain` already proved the issuer exists and is still an admin; the
+    // email is the only field the envelope exposes, never an internal id.
+    const issuer = await this.users.findById(Number(row.actor_id));
+    if (!issuer) throw AppError.internal('enrollment issuer unavailable');
+    const existing = await this.repo.findRegisteredDevice(row.id, req.serial_number);
+    if (existing) {
+      const device = await this.dispositivos.registerFromEnrollment({
+        serialNumber: req.serial_number, brand: req.brand, model: req.model,
+      }, row.actor_id, meta);
+      return { status: 200, body: {
+        dispositivo: this.deviceSummary(device, req),
+        registro: this.quotaSnapshot(row),
+        autorizado_por: issuer.email,
+        already_registered: true,
+      } };
+    }
+    if (row.equipos_registrados >= row.max_equipos) {
+      throw deny('deny.registro_agotado', 'registro quota exhausted', 409);
+    }
+    const device = await this.dispositivos.registerFromEnrollment({
+      serialNumber: req.serial_number, brand: req.brand, model: req.model,
+    }, row.actor_id, meta);
+    try {
+      const result = await this.repo.registerDevice({
+        enrollmentId: row.id, dispositivoId: device.id, serialNumber: req.serial_number,
+        osVersion: req.os_version, appVersion: req.app_version,
+      });
+      const snapshot = this.quotaSnapshot(result.enrollment);
+      if (result.kind === 'already') {
+        return { status: 200, body: {
+          dispositivo: this.deviceSummary(device, req), registro: snapshot,
+          autorizado_por: issuer.email, already_registered: true,
+        } };
+      }
+      await this.writeAudit({
+        actor: { id: issuer.id, email: issuer.email, role: issuer.role },
+        action: 'dispositivo.registrado', entityId: String(device.id),
+        metadata: { registro_id: row.registro_id, dispositivo_id: device.id }, meta,
+      });
+      return { status: 201, body: {
+        dispositivo: this.deviceSummary(device, req), registro: snapshot,
+        autorizado_por: issuer.email,
+      } };
+    } catch (error) {
+      if (error instanceof EnrollmentQuotaExceededError) {
+        throw deny('deny.registro_agotado', 'registro quota exhausted', 409);
+      }
+      throw error;
+    }
+  }
+
+  private deviceSummary(device: import('@quorum-backoffice/shared').DispositivoDetailResponse, req: RegisterDeviceRequest) {
+    return {
+      id: device.id, serial_number: device.serialNumber, brand: device.brand, model: device.model,
+      os_version: req.os_version ?? null, app_version: req.app_version ?? null,
+      status: device.status, created_at: device.createdAt,
     };
   }
 

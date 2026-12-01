@@ -48,6 +48,9 @@ function build(overrides: {
   user?: { id: number; role: string } | null;
   otp?: { ok: true; otpId: string } | { ok: false; reason: 'invalid' };
   closeResult?: EnrollmentRow | null;
+  registered?: { dispositivo_id: number; registered_at: Date } | null;
+  quotaResult?: { kind: 'registered' | 'already'; enrollment: EnrollmentRow };
+  devices?: { registerFromEnrollment: jest.Mock };
 } = {}) {
   const audits: { action: string; metadata?: unknown; entityId?: string | null }[] = [];
   const inserted: unknown[] = [];
@@ -72,6 +75,11 @@ function build(overrides: {
       enrollmentRow({ status: 'revoked', revoked_at: new Date(NOW_MS) }),
     ),
     listEnrollments: jest.fn(async () => ({ rows: row ? [row] : [], total: row ? 1 : 0 })),
+    findRegisteredDevice: jest.fn(async () => overrides.registered ?? null),
+    registerDevice: jest.fn(async () => overrides.quotaResult ?? {
+      kind: 'registered' as const,
+      enrollment: enrollmentRow({ equipos_registrados: 4 }),
+    }),
   } as unknown as EnrollmentRepoLike;
 
   const users = {
@@ -105,7 +113,7 @@ function build(overrides: {
         DEVICE_ENROLLMENT_DEFAULT_MAX_EQUIPOS: 10,
       },
     },
-    { now: () => NOW_MS, repo, users, audit },
+    { now: () => NOW_MS, repo, users, audit, dispositivos: overrides.devices },
   );
 
   return { service, audits, inserted, repo, users, otp };
@@ -241,6 +249,64 @@ describe('DeviceEnrollmentService.chainFor', () => {
       code: 'deny.registro_unknown',
       httpStatus: 401,
     });
+  });
+});
+
+describe('DeviceEnrollmentService.redeemDevice', () => {
+  const request = { chain: 'x'.repeat(32), serial_number: 'device-serial-123', brand: 'Brand' };
+
+  function redeemBuild(overrides: Parameters<typeof build>[0] = {}) {
+    const base = build(overrides);
+    const dispositivo = {
+      id: 22, serial_number: request.serial_number, brand: 'Brand', model: null,
+      os_version: null, app_version: null, status: 'active' as const,
+      created_at: new Date(NOW_MS).toISOString(),
+    };
+    const registerFromEnrollment = jest.fn(async () => dispositivo);
+    return { ...build({ ...overrides, devices: { registerFromEnrollment } }), registerFromEnrollment };
+  }
+
+  it('rejects a bad chain with 422 and never exposes the serial', async () => {
+    const { service } = redeemBuild();
+    await expect(service.redeemDevice(REGISTRO_ID, request)).rejects.toMatchObject({
+      code: 'deny.cadena_invalida', httpStatus: 422,
+    });
+  });
+
+  it('rejects revoked registros with 410', async () => {
+    const { service } = redeemBuild({ row: enrollmentRow({ revoked_at: new Date(NOW_MS - 1) }) });
+    await expect(service.redeemDevice(REGISTRO_ID, request)).rejects.toMatchObject({
+      code: 'deny.registro_expirado', httpStatus: 410,
+    });
+  });
+
+  it('returns 409 for exhausted quota before creating a device', async () => {
+    const { service, repo, registerFromEnrollment } = redeemBuild({
+      row: enrollmentRow({ equipos_registrados: 10, max_equipos: 10 }),
+    });
+    const chain = await service.chainFor(REGISTRO_ID, ADMIN);
+    await expect(service.redeemDevice(REGISTRO_ID, { ...request, chain: chain.chain })).rejects.toMatchObject({
+      code: 'deny.registro_agotado', httpStatus: 409,
+    });
+    expect(registerFromEnrollment).not.toHaveBeenCalled();
+    expect(repo.registerDevice).not.toHaveBeenCalled();
+  });
+
+  it('registers on first redemption and replays idempotently without charging quota', async () => {
+    const first = redeemBuild();
+    const chain = await first.service.chainFor(REGISTRO_ID, ADMIN);
+    // Actual chain must be valid; collaborators are injectable by constructor.
+    const firstResult = await first.service.redeemDevice(REGISTRO_ID, { ...request, chain: chain.chain });
+    expect(firstResult.status).toBe(201);
+    expect(first.repo.registerDevice).toHaveBeenCalledTimes(1);
+    expect(first.audits[0]!.action).toBe('dispositivo.registrado');
+    expect(JSON.stringify(first.audits[0]!.metadata)).not.toContain(request.serial_number);
+
+    const replay = redeemBuild({ registered: { dispositivo_id: 22, registered_at: new Date(NOW_MS) } });
+    const replayChain = await replay.service.chainFor(REGISTRO_ID, ADMIN);
+    const replayResult = await replay.service.redeemDevice(REGISTRO_ID, { ...request, chain: replayChain.chain });
+    expect(replayResult).toMatchObject({ status: 200, body: { already_registered: true } });
+    expect(replay.repo.registerDevice).not.toHaveBeenCalled();
   });
 });
 
