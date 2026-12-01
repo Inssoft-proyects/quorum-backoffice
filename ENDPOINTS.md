@@ -33,6 +33,7 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/marbetes/bulk-xlsx`           | Admin + OTP | Import XLSX marbetes.             |
 | PATCH  | `/api/v1/marbetes/{id}`                | Admin + OTP | Update marbete.                   |
 | DELETE | `/api/v1/marbetes/{id}`                | Admin + OTP | Revoke/delete marbete.            |
+| POST   | `/api/v1/marbetes/{id}/reveal`         | Admin + OTP | Reveal the full marbete code (audited). |
 | GET    | `/api/v1/dispositivos`                 | Session     | List devices.                     |
 | GET    | `/api/v1/dispositivos/{id}`            | Session     | Read device details.              |
 | POST   | `/api/v1/dispositivos`                 | Admin + OTP | Create device.                    |
