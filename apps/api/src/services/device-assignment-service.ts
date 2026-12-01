@@ -114,15 +114,23 @@ export class DeviceAssignmentService {
     dispositivoId: number, req: AssignDeviceRequest, actor: Actor, otpCode: string | undefined, meta: Meta,
   ): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
     const otpId = await this.requireAdminOtp(actor, DEVICE_DELIVER_OTP_SCOPE, otpCode);
+
+    // Resolve FIRST: the marbete is the only step here that can fail without
+    // touching state, so an unknown/typoed code must be rejected before the
+    // current delivery is released. (The remaining window - an insert failure
+    // after the release - needs a transaction spanning both writes; this method
+    // has no HTTP route yet, so it is recorded as a known limitation instead of
+    // being half-fixed.)
+    let resolved: ResolvedMarbete;
+    try { resolved = await this.marbetes.resolve(req.marbete_code, actor, meta); }
+    catch { throw this.deny('deny.marbete_unknown', 'unknown marbete', 401); }
+
     const current = await this.repo.findCurrentAssignmentByDispositivo(dispositivoId);
     if (current) {
       const returned = await this.repo.returnAssignment({ assignmentId: current.id, devueltoPor: String(actor.id), motivo: 'replaced' });
       if (!returned) throw AppError.notFound('no current delivery');
       await this.writeAudit(actor, 'dispositivo.devuelto', returned, meta, otpId);
     }
-    let resolved: ResolvedMarbete;
-    try { resolved = await this.marbetes.resolve(req.marbete_code, actor, meta); }
-    catch { throw this.deny('deny.marbete_unknown', 'unknown marbete', 401); }
     const result = await this.deliver({ dispositivoId, marbete: resolved, enrollmentId: null,
       entregadoPor: String(actor.id), actor, meta, otpId, replacement: true });
     return result;
