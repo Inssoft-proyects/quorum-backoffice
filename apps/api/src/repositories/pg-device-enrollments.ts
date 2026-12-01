@@ -213,7 +213,23 @@ export class PgDeviceEnrollmentRepo {
     // runs on a client, the caller owns it. Without this, a full/closed/expired
     // registro would leave the device linked and the quota uncharged, and the
     // retry would then answer "already".
-    if (typeof (this.client as pg.Pool).connect === 'function') {
+    // Three collaborators are supported, and they are told apart by capability,
+    // not by shape: a PoolClient extends pg.Client and therefore also exposes
+    // `connect`, and the Fastify pg decorator exposes neither `connect` nor
+    // `release` but does expose `tx`.
+    const runner = this.client as {
+      tx?: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
+      connect?: unknown;
+      release?: unknown;
+    };
+
+    if (typeof runner.tx === 'function') {
+      // The host database decorator owns the transaction boundary.
+      return runner.tx((client) => this.registerDeviceAtomic(input, client));
+    }
+
+    const ownsPool = typeof runner.connect === 'function' && typeof runner.release !== 'function';
+    if (ownsPool) {
       const client = await (this.client as pg.Pool).connect();
       try {
         await client.query('BEGIN');
@@ -227,6 +243,8 @@ export class PgDeviceEnrollmentRepo {
         client.release();
       }
     }
+
+    // A checked-out client: the caller owns the transaction.
     return this.registerDeviceAtomic(input, this.client);
   }
 
