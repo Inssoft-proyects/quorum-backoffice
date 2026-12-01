@@ -303,6 +303,15 @@ export class MfaDeviceRequestService {
       // and answer idempotently.
       const winner = await repo.findPendingBySerial(input.serialNumber);
       if (!winner) throw AppError.internal('device request could not be created');
+      // The winner may belong to a DIFFERENT marbete that raced us for the
+      // same serial. Answering its request_id would hand this student another
+      // student's request (cross-marbete hijack + data exposure), so the same
+      // guard as the step-5 idempotency lookup applies here too.
+      if (winner.marbete_id !== marbete.id) {
+        throw AppError.conflict(
+          'a device request for this serial is already pending for another marbete',
+        );
+      }
       const queue = await this.queuePosition(repo, winner);
       await this.auditCreate(winner, 'idempotent', meta, marbete.public_uid);
       return {
