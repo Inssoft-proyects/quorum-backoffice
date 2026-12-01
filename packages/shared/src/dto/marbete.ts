@@ -17,13 +17,39 @@ export const MarbeteIdParam = z.object({
 });
 
 // ---- Create ----
+/**
+ * The printed marbete number is the SIS: six alphanumeric uppercase characters
+ * (D4/S3). The registration plane also accepts the older free-form secret of 8+
+ * characters, so existing catalog entries and their printed labels keep working.
+ */
+export const SIS_CODE_PATTERN = /^[A-Z0-9]{6}$/;
+
+export const MarbeteCode = z
+  .string()
+  .min(6)
+  .max(128)
+  .refine((value) => SIS_CODE_PATTERN.test(value) || value.length >= 8, {
+    message:
+      'marbete code must be a 6-character uppercase SIS or a secret of at least 8 characters',
+  });
+
 export const CreateMarbeteRequest = z.object({
   /**
-   * Plain code as read by the mobile app's QR bicapa scanner. Stored as the
-   * marbete's operator-facing number (public_uid) and displayed masked; a
-   * sha256 hash is also kept as an internal index for the MFA `code_hash` lookup.
+   * The marbete's operator-facing number, always stored as `public_uid` and
+   * displayed masked. Two physical realities coexist (D4):
+   *
+   *   - the printed number IS the student SIS (6 uppercase alphanumerics), or
+   *   - the lenticular layer carries a secret of 8+ characters.
    */
-  code: z.string().min(8).max(128),
+  code: MarbeteCode,
+  /**
+   * Optional lenticular secret, distinct from the printed number (D4). When it
+   * is present, `code_hash = sha256(secret_code)` and `public_uid = code`, so
+   * the access flow keeps matching on the secret while the operator keeps
+   * seeing the SIS. When it is absent, both layers are the same value, exactly
+   * as before this feature.
+   */
+  secret_code: z.string().min(8).max(128).optional(),
   /**
    * Optional: assign to a student at creation time by their external Canvas
    * user identifier. The API resolves this to the internal students_cache.id

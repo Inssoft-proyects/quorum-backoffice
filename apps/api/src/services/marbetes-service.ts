@@ -200,8 +200,12 @@ export class MarbetesService {
     // Store the operator-supplied code as the marbete number (public_uid)
     // so the catalog can mask it for display. The sha256 hash is kept as an
     // internal index for the MFA `code_hash` lookup.
+    //
+    // D4: the printed number is the SIS and is not a secret, so an optional
+    // lenticular `secret_code` may carry the actual secret. When it is absent
+    // both layers collapse to the same value, exactly as before this feature.
     const publicUid = req.code;
-    const codeHash = sha256Hex(req.code);
+    const codeHash = sha256Hex(req.secret_code ?? req.code);
     let row: import('../repositories/pg-marbetes').MarbeteRow | null = null;
     try {
       row = await this.repo.insert({
