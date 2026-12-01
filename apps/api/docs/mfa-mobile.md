@@ -246,3 +246,43 @@ session described in [Session cookie](#session-cookie) (or the
 - M1 integration tests: [`apps/api/test/integration/mfa-authenticate.test.ts`](../test/integration/mfa-authenticate.test.ts).
 - M5 mobile contract test: [`apps/api/test/integration/mfa-mobile.test.ts`](../test/integration/mfa-mobile.test.ts).
 - Sibling M3 SSO redirect flow: [`apps/api/src/routes/mfa-tokens.ts`](../src/routes/mfa-tokens.ts) (separate concern, only relevant when the MFA web page is the entry point).
+
+## Registros (device enrollment)
+
+Device enrollment is the administrator-driven registration plane; it is separate from student sign-in and the existing MFA/device-request flows. A delivery recorded here takes **no part in any access decision**: access eligibility continues to follow the existing access policy, not who received the device.
+
+### Administrator QR journey
+
+An administrator with a Backoffice session opens `POST /api/v1/dispositivos/registros` (role `admin`, operator OTP in `X-OTP-Code`, scope `dispositivo.enroll`). The response provides `registro_id`, expiry, quota, and issuer. Display the QR from `GET /api/v1/dispositivos/registros/{id}/qr.svg`; `GET .../{id}/cadena` exposes the same current chain as text. The administrator can close the record with `POST .../{id}/cerrar` or revoke it with `DELETE /api/v1/dispositivos/registros/{id}`. Revocation is terminal and invalidates live chains.
+
+The chain rotates on server-aligned 300-second windows. The immediately previous window has 60 seconds of grace. The app must treat the server as authoritative; client clock skew does not define validity. A record defaults to 30 minutes and has a maximum lifetime of 8 hours.
+
+### Redeem on the device
+
+The enrolling app obtains the device's own identifier and sends the QR chain, without an administrator session:
+
+```http
+POST /api/v1/dispositivos/registros/{id}/equipo
+Content-Type: application/json
+```
+
+```json
+{
+  "chain": "<chain from QR>",
+  "serial_number": "ios:device-7834",
+  "brand": "Apple",
+  "model": "iPhone",
+  "os_version": "18.1",
+  "app_version": "4.2.0"
+}
+```
+
+A fresh registration returns `201`; a repeat of the same device in the same record returns `200` with `already_registered: true` and does not consume quota again. If the operator chooses to deliver the device, the feature API defines a second no-session redemption, `POST /api/v1/dispositivos/registros/{id}/asignacion`, with `{ chain, serial_number, marbete_code }`. Success is `201`; an idempotent repeat returns `200` and `already_assigned: true`. The response carries `asignacion`, `dispositivo`, `marbete`, `alumno`, and `alta_pendiente`.
+
+**Implementation status:** at the time of this contract, the registered router includes the equipment redemption but not the assignment redemption. Do not rely on the latter until its route is registered.
+
+### Denials and app behavior
+
+For `deny.registro_unknown` (401), stop and ask the operator to reopen a valid record. For `deny.registro_agotado` (409), stop; the administrator must open a record with remaining capacity. For `deny.registro_expirado` (410), discard the QR and ask for a fresh registration/QR. For `deny.cadena_invalida` (422), rescan the current QR; do not keep retrying the old chain. For delivery, `deny.marbete_unknown` (401) means check the scanned marbete/SIS with the operator; `deny.serial_fuera_del_registro` (403) means register that device in this record first. `deny.marbete_ya_asignado` or `deny.equipo_ya_asignado` (409) requires administrator resolution; do not retry as a new delivery. Input shape failures return `400 validation_error`.
+
+The marbete code represents the SIS. Enrollment/delivery is an inventory and handoff record, not proof of access authorization.

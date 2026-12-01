@@ -41,39 +41,39 @@ Backoffice service.
 
 ### API (`apps/api`)
 
-| Variable                           | Required  | Default                 | Notes                                                 |
-| ---------------------------------- | --------- | ----------------------- | ----------------------------------------------------- |
-| `DATABASE_URL`                     | yes       | —                       | `postgresql://user:pass@host:5432/db`                 |
-| `REDIS_URL`                        | yes       | —                       | `redis://host:6379`                                   |
-| `OTP_SERVICE_URL`                  | yes       | —                       | `http://quorum-otp:3000`                              |
-| `OTP_SERVICE_TOKEN`                | yes       | —                       | HMAC bearer token for OTP service                     |
-| `CANVAS_PORTAL_API_URL`            | yes       | —                       | `http://portal-api:3000`                              |
-| `CANVAS_PORTAL_API_TOKEN`          | yes       | —                       | HMAC bearer token for portal-api                      |
-| `SESSION_SECRET`                   | yes       | —                       | ≥32 chars; HMAC for cookie                            |
-| `SESSION_TTL_SECONDS`              | no        | 3600                    | Session lifetime                                      |
-| `AUTH_COOKIE_NAME`                 | no        | `sid`                   | Set to `__Host-sid` in prod (requires Secure flag)    |
-| `AUTH_COOKIE_SECURE`               | no        | true                    | Set to false only in dev/test                         |
-| `AUTH_LOGIN_MAX_ATTEMPTS`          | no        | 5                       | Per-email rate limit                                  |
-| `AUTH_LOGIN_WINDOW_SECONDS`        | no        | 900                     | 15 minutes                                            |
-| `API_HOST`                         | no        | `127.0.0.1`             | Bind host                                             |
-| `API_PORT`                         | no        | 3100                    | Bind port                                             |
-| `LOG_LEVEL`                        | no        | info                    | `fatal                                                | error | warn        | info | debug | trace` |
-| `NODE_ENV`                         | no        | development             | `development                                          | test  | production` |
-| `BOOTSTRAP_ADMIN_EMAIL`            | no        | —                       | Optional: create initial admin on boot                |
-| `BOOTSTRAP_ADMIN_PASSWORD`         | no        | —                       | Optional: initial admin password                      |
-| `SMTP_HOST`                        | prod only | —                       | Hostname of the SMTP relay used to deliver login OTPs |
-| `SMTP_PORT`                        | prod only | —                       | SMTP port (typically 587 for STARTTLS or 465 for TLS) |
-| `SMTP_SECURE`                      | no        | false                   | `true` for implicit TLS (port 465)                    |
-| `SMTP_USER`                        | prod only | —                       | SMTP auth user                                        |
-| `SMTP_PASS`                        | prod only | —                       | SMTP auth password                                    |
-| `SMTP_FROM`                        | no        | `no-reply@quorum.local` | From address on OTP emails                            |
-| `LOGIN_OTP_TTL_SECONDS`            | no        | 300                     | OTP validity window                                   |
-| `LOGIN_OTP_MAX_ATTEMPTS`           | no        | 5                       | Max wrong codes per OTP                               |
-| `LOGIN_OTP_REQUEST_MAX_PER_EMAIL`  | no        | 5                       | Max OTP requests per email / window                   |
-| `LOGIN_OTP_REQUEST_WINDOW_SECONDS` | no        | 900                     | 15 minutes                                            |
-| `DEVICE_REQUEST_RATE_LIMIT_MAX`    | no        | 5                       | Máximo de solicitudes por marbete (presupuesto estrecho)  |
-| `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` | no        | 200                     | Máximo de solicitudes por IP (presupuesto ancho: un salón comparte NAT) |
-| `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` | no | 3600                    | Ventana del límite de solicitudes (segundos)          |
+| Variable                                   | Required  | Default                 | Notes                                                                   |
+| ------------------------------------------ | --------- | ----------------------- | ----------------------------------------------------------------------- |
+| `DATABASE_URL`                             | yes       | —                       | `postgresql://user:pass@host:5432/db`                                   |
+| `REDIS_URL`                                | yes       | —                       | `redis://host:6379`                                                     |
+| `OTP_SERVICE_URL`                          | yes       | —                       | `http://quorum-otp:3000`                                                |
+| `OTP_SERVICE_TOKEN`                        | yes       | —                       | HMAC bearer token for OTP service                                       |
+| `CANVAS_PORTAL_API_URL`                    | yes       | —                       | `http://portal-api:3000`                                                |
+| `CANVAS_PORTAL_API_TOKEN`                  | yes       | —                       | HMAC bearer token for portal-api                                        |
+| `SESSION_SECRET`                           | yes       | —                       | ≥32 chars; HMAC for cookie                                              |
+| `SESSION_TTL_SECONDS`                      | no        | 3600                    | Session lifetime                                                        |
+| `AUTH_COOKIE_NAME`                         | no        | `sid`                   | Set to `__Host-sid` in prod (requires Secure flag)                      |
+| `AUTH_COOKIE_SECURE`                       | no        | true                    | Set to false only in dev/test                                           |
+| `AUTH_LOGIN_MAX_ATTEMPTS`                  | no        | 5                       | Per-email rate limit                                                    |
+| `AUTH_LOGIN_WINDOW_SECONDS`                | no        | 900                     | 15 minutes                                                              |
+| `API_HOST`                                 | no        | `127.0.0.1`             | Bind host                                                               |
+| `API_PORT`                                 | no        | 3100                    | Bind port                                                               |
+| `LOG_LEVEL`                                | no        | info                    | `fatal                                                                  | error | warn        | info | debug | trace` |
+| `NODE_ENV`                                 | no        | development             | `development                                                            | test  | production` |
+| `BOOTSTRAP_ADMIN_EMAIL`                    | no        | —                       | Optional: create initial admin on boot                                  |
+| `BOOTSTRAP_ADMIN_PASSWORD`                 | no        | —                       | Optional: initial admin password                                        |
+| `SMTP_HOST`                                | prod only | —                       | Hostname of the SMTP relay used to deliver login OTPs                   |
+| `SMTP_PORT`                                | prod only | —                       | SMTP port (typically 587 for STARTTLS or 465 for TLS)                   |
+| `SMTP_SECURE`                              | no        | false                   | `true` for implicit TLS (port 465)                                      |
+| `SMTP_USER`                                | prod only | —                       | SMTP auth user                                                          |
+| `SMTP_PASS`                                | prod only | —                       | SMTP auth password                                                      |
+| `SMTP_FROM`                                | no        | `no-reply@quorum.local` | From address on OTP emails                                              |
+| `LOGIN_OTP_TTL_SECONDS`                    | no        | 300                     | OTP validity window                                                     |
+| `LOGIN_OTP_MAX_ATTEMPTS`                   | no        | 5                       | Max wrong codes per OTP                                                 |
+| `LOGIN_OTP_REQUEST_MAX_PER_EMAIL`          | no        | 5                       | Max OTP requests per email / window                                     |
+| `LOGIN_OTP_REQUEST_WINDOW_SECONDS`         | no        | 900                     | 15 minutes                                                              |
+| `DEVICE_REQUEST_RATE_LIMIT_MAX`            | no        | 5                       | Máximo de solicitudes por marbete (presupuesto estrecho)                |
+| `DEVICE_REQUEST_RATE_LIMIT_IP_MAX`         | no        | 200                     | Máximo de solicitudes por IP (presupuesto ancho: un salón comparte NAT) |
+| `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` | no        | 3600                    | Ventana del límite de solicitudes (segundos)                            |
 
 ### Web (`apps/web`)
 
@@ -357,6 +357,21 @@ redis-cli DEL 'mfa_device_request:ip:<addr>'
 ```
 
 `<sha256>` is the lowercase SHA-256 hash of the marbete code (never put the raw code in the key); `<addr>` is the client IP recorded for the request. Delete the relevant one-key command only, not both budgets indiscriminately.
+
+### Device enrollment records and delivery
+
+The enrollment record is a registration-plane authorization only. A recorded handoff never grants or denies access; the existing access policy remains independent.
+
+- **Open:** an admin with a Backoffice session opens `POST /api/v1/dispositivos/registros` with `X-OTP-Code` (scope `dispositivo.enroll`). Default lifetime is 30 minutes (maximum 8 hours); quota is per record (default 10, range 1–50). Display the current QR from `GET /api/v1/dispositivos/registros/{id}/qr.svg`.
+- **Close:** `POST /api/v1/dispositivos/registros/{id}/cerrar` stops redemption.
+- **Revoke:** `DELETE /api/v1/dispositivos/registros/{id}` is terminal and kills live chains. Use it immediately for a QR exposure or obsolete device; closing is not equivalent to revocation.
+- **Stale chain:** ask the app to rescan the QR from the current server response. Chains rotate on server-aligned 300-second windows, with only one preceding window accepted for 60 seconds. Replicas must use server-aligned window computation; clock skew between replicas must not occur. Do not extend client-side validity or repeatedly retry a stale chain.
+
+Five audit action labels identify enrollment lifecycle events: `dispositivo.registro_emitido` (record opened), `dispositivo.registrado` (device registered), `dispositivo.entregado` (delivery recorded), `dispositivo.devuelto` (delivery returned), and `dispositivo.entrega_reemplazada` (replacement delivery). These are distinct from retired `dispositivo.assign` / `dispositivo.unassign` labels.
+
+If a marbete was handed out by mistake, use the supported return operation to end the current delivery, then make the corrected delivery. The feature API specifies `DELETE /api/v1/dispositivos/{id}/asignaciones/actual` with an audited reason; the assignment routes were not present in the inspected route registration, so do not assume these operations are currently callable. Do not free a marbete by modifying access allowlists or deleting audit history.
+
+**Migration 0029 rollback:** `canvas_user_id` becoming nullable is additive. To restore `NOT NULL`, first verify there are no NULL rows (for example, `SELECT count(*) FROM students_cache WHERE canvas_user_id IS NULL;`). Re-add `NOT NULL` only when the count is zero; otherwise rollback is not safe until those rows are resolved. The partial unique index must also be considered when restoring the original uniqueness constraint.
 
 ### Device assignment (admin + OTP)
 

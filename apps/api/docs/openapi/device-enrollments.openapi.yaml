@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: Quorum device enrollment contract
+  version: 1.0.0
+  description: |
+    Curated contract for the administrator registration plane. Chains rotate
+    every 300 seconds on server-aligned windows; the immediately previous
+    window is accepted for 60 seconds. The server clock is authoritative.
+    Registrations default to 30 minutes, allow at most 8 hours, and may be
+    closed or revoked; revocation invalidates live chains. A recorded delivery
+    is not used in access decisions. E3/E3'/E4 and history paths are specified
+    in the feature API block but were not found registered in the inspected
+    route source; see the code/spec discrepancy handoff.
+servers:
+  - url: /
+    description: Relative to the API host
+tags:
+  - name: device-enrollment
+    description: Administrator-issued device registration and delivery
+paths:
+  /api/v1/dispositivos/registros:
+    get:
+      tags: [device-enrollment]
+      summary: List registration records
+      description: Requires session and auditor role.
+      responses:
+        '200': { description: Paginated registrations. }
+        '401': { description: Session required. }
+        '403': { description: Auditor role required. }
+    post:
+      tags: [device-enrollment]
+      summary: Open a device registration
+      description: Requires a Backoffice session, admin role, and X-OTP-Code (scope dispositivo.enroll). Returns an active registro whose chain rotates every five minutes.
+      parameters:
+        - { in: header, name: X-OTP-Code, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ttl_minutos: { type: integer, description: Defaults to 30; maximum 480. }
+                max_equipos: { type: integer, description: Per-registro quota, 1–50; default 10. }
+                lote: { type: string, nullable: true }
+            example: { ttl_minutos: 30, max_equipos: 10, lote: aula-2026 }
+      responses:
+        '201':
+          description: Registro opened.
+          content:
+            application/json:
+              schema:
+                {
+                  type: object,
+                  required: [registro_id, expires_at, max_equipos, autorizado_por],
+                  properties:
+                    {
+                      registro_id: { type: string },
+                      expires_at: { type: string, format: date-time },
+                      max_equipos: { type: integer },
+                      autorizado_por: { type: string },
+                    },
+                }
+              example:
+                {
+                  registro_id: 'reg_01HZX',
+                  expires_at: '2026-12-01T12:30:00Z',
+                  max_equipos: 10,
+                  autorizado_por: admin@example.edu,
+                }
+        '400':
+          {
+            description: validation_error,
+            content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } },
+          }
+        '401': { description: Session or OTP failure (unauthorized, otp_required, otp_invalid). }
+        '403': { description: Admin role required (forbidden). }
+  /api/v1/dispositivos/registros/{id}/qr.svg:
+    get:
+      tags: [device-enrollment]
+      summary: Get the current registration QR
+      description: Requires a session and admin role. No-store response; QR represents the server-current chain window.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: Current QR SVG (image/svg+xml),
+            content:
+              {
+                image/svg+xml:
+                  {
+                    schema: { type: string },
+                    example: '<svg xmlns="http://www.w3.org/2000/svg">…</svg>',
+                  },
+              },
+          }
+        '401': { description: Session required (unauthorized). }
+        '403': { description: Admin role required (forbidden). }
+        '410':
+          { description: Registration is closed, expired, or revoked (deny.registro_expirado). }
+  /api/v1/dispositivos/registros/{id}/cadena:
+    get:
+      tags: [device-enrollment]
+      summary: Read current registration chain
+      description: Requires session and admin role. The server aligns expiration to its 300-second window and tolerates only the previous window for 60 seconds.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: Current chain and quota,
+            content:
+              {
+                application/json:
+                  {
+                    schema:
+                      {
+                        type: object,
+                        required: [chain, expira_en, equipos_registrados, restantes],
+                        properties:
+                          {
+                            chain: { type: string },
+                            expira_en: { type: string, format: date-time },
+                            equipos_registrados: { type: integer },
+                            restantes: { type: integer },
+                          },
+                      },
+                    example:
+                      {
+                        chain: 'eyJ...',
+                        expira_en: '2026-12-01T12:05:00Z',
+                        equipos_registrados: 2,
+                        restantes: 8,
+                      },
+                  },
+              },
+          }
+        '401': { description: Session required (unauthorized). }
+        '403': { description: Admin role required (forbidden). }
+        '410':
+          { description: Registration is closed, expired, or revoked (deny.registro_expirado). }
+  /api/v1/dispositivos/registros/{id}/cerrar:
+    post:
+      tags: [device-enrollment]
+      summary: Close a registration
+      description: Requires session and admin role. Closing stops further redemptions and invalidates live chains.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: Registration closed,
+            content:
+              {
+                application/json:
+                  {
+                    schema:
+                      {
+                        type: object,
+                        required: [cerrado_en],
+                        properties: { cerrado_en: { type: string, format: date-time } },
+                      },
+                    example: { cerrado_en: '2026-12-01T12:07:00Z' },
+                  },
+              },
+          }
+        '401': { description: Session required (unauthorized). }
+        '403': { description: Admin role required (forbidden). }
+        '410': { description: Registration is no longer open (deny.registro_expirado). }
+  /api/v1/dispositivos/registros/{id}:
+    delete:
+      tags: [device-enrollment]
+      summary: Revoke a registration
+      description: Requires session and admin role. One-click revocation records the revoker and invalidates all live chains; revocation is terminal.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        '200':
+          {
+            description: 'Registration revoked; service response example: revoked_at 2026-12-01T12:07:00Z.',
+          }
+        '401': { description: Session required (unauthorized). }
+        '403': { description: Admin role required (forbidden). }
+        '410': { description: Registration is no longer revocable (deny.registro_expirado). }
+  /api/v1/dispositivos/registros/{id}/equipo:
+    post:
+      tags: [device-enrollment]
+      summary: Register the mobile device
+      description: No session; the current registration chain is the authority. Repeating the same serial within the registration returns already_registered and does not consume quota twice.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [chain, serial_number]
+              properties:
+                chain: { type: string }
+                serial_number: { type: string }
+                brand: { type: string }
+                model: { type: string }
+                os_version: { type: string }
+                app_version: { type: string }
+            example:
+              {
+                chain: 'eyJ...',
+                serial_number: 'ios:device-7834',
+                brand: Apple,
+                model: iPhone,
+                os_version: '18.1',
+                app_version: '4.2.0',
+              }
+      responses:
+        '201':
+          {
+            description: 'New device registered; response contains dispositivo, registro counters, and autorizado_por.',
+          }
+        '200':
+          { description: 'Idempotent repeat; same success shape plus already_registered true.' }
+        '400': { description: validation_error. }
+        '401': { description: Unknown registration (deny.registro_unknown). }
+        '409': { description: Quota exhausted (deny.registro_agotado). }
+        '410': { description: Registration closed, expired, or revoked (deny.registro_expirado). }
+        '422': { description: Invalid or stale chain (deny.cadena_invalida). }
+  /api/v1/dispositivos/registros/{id}/asignacion:
+    post:
+      tags: [device-enrollment]
+      summary: Record device delivery from the mobile journey
+      description: Specified in the feature API block; no matching route was registered in inspected route source. No session; chain authorizes it.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              {
+                type: object,
+                required: [chain, serial_number, marbete_code],
+                properties:
+                  {
+                    chain: { type: string },
+                    serial_number: { type: string },
+                    marbete_code: { type: string },
+                  },
+              }
+            example: { chain: 'eyJ...', serial_number: 'ios:device-7834', marbete_code: SIS004213 }
+      responses:
+        '201':
+          {
+            description: 'Created; shape includes asignacion, dispositivo, marbete, alumno, alta_pendiente.',
+          }
+        '200': { description: 'Existing assignment; same shape plus already_assigned true.' }
+        '400': { description: validation_error. }
+        '401': { description: Unknown marbete (deny.marbete_unknown). }
+        '403':
+          { description: Serial is not part of this registro (deny.serial_fuera_del_registro). }
+        '409':
+          {
+            description: Marbete or device already assigned (deny.marbete_ya_asignado or deny.equipo_ya_asignado).,
+          }
+        '410': { description: Registration closed/expired/revoked (deny.registro_expirado). }
+        '422': { description: Invalid chain (deny.cadena_invalida). }
+  /api/v1/dispositivos/{id}/asignaciones:
+    get:
+      tags: [device-enrollment]
+      summary: List assignment history
+      description: Specified in feature API block; no matching route registered in inspected route source. Requires session and auditor role.
+      parameters: [{ in: path, name: id, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Assignment history list. }
+        '401': { description: Session required. }
+        '403': { description: Auditor role required. }
+    post:
+      tags: [device-enrollment]
+      summary: Deliver a device from Backoffice
+      description: Specified in the feature API block; no matching route was registered in inspected route source. Requires session, admin role, X-OTP-Code (scope dispositivo.entregar).
+      parameters:
+        [
+          { in: path, name: id, required: true, schema: { type: integer } },
+          { in: header, name: X-OTP-Code, required: true, schema: { type: string } },
+        ]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    {
+                      type: object,
+                      required: [marbete_code],
+                      properties: { marbete_code: { type: string } },
+                    },
+                  example: { marbete_code: SIS004213 },
+                },
+            },
+        }
+      responses:
+        '201':
+          {
+            description: 'Delivered; same assignment/device/marbete/alumno/alta_pendiente response as E3.',
+          }
+        '200': { description: 'Idempotent existing delivery; includes already_assigned true.' }
+        '401': { description: Marbete unknown (deny.marbete_unknown) or session/OTP invalid. }
+        '403': { description: Admin role required (forbidden). }
+        '409':
+          {
+            description: Marbete/device already assigned (deny.marbete_ya_asignado or deny.equipo_ya_asignado).,
+          }
+  /api/v1/dispositivos/{id}/asignaciones/actual:
+    delete:
+      tags: [device-enrollment]
+      summary: Return the current device delivery
+      description: Specified in feature API block; no matching route registered in inspected route source. Requires session, admin role, X-OTP-Code (scope dispositivo.devolver).
+      parameters:
+        [
+          { in: path, name: id, required: true, schema: { type: integer } },
+          { in: header, name: X-OTP-Code, required: true, schema: { type: string } },
+        ]
+      requestBody:
+        {
+          required: true,
+          content:
+            {
+              application/json:
+                {
+                  schema:
+                    { type: object, required: [reason], properties: { reason: { type: string } } },
+                  example: { reason: 'Device returned to inventory' },
+                },
+            },
+        }
+      responses:
+        '200':
+          {
+            description: Returned,
+            content:
+              {
+                application/json:
+                  {
+                    example:
+                      {
+                        asignacion:
+                          { id: 91, estado: devuelto, devuelto_en: '2026-12-01T12:30:00Z' },
+                      },
+                  },
+              },
+          }
+        '401': { description: Session/OTP invalid. }
+        '403': { description: Admin role required (forbidden). }
+components:
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, enum: [validation_error] }
+        message: { type: string }
+        details: { type: [object, 'null'] }
+        traceId: { type: string }
