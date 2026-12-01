@@ -21,10 +21,27 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
   const serials = [`ENROLL-${Date.now()}-A`, `ENROLL-${Date.now()}-B`];
   const codes = [`SIS${Date.now().toString().slice(-6)}`, `SIS${(Date.now() + 1).toString().slice(-6)}`];
 
-  const req = (method: string, url: string, payload?: unknown, headers: Record<string, string> = {}) => app.inject({
-    method, url, headers: { ...(payload === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
-    ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
-  });
+  // `app` is typed loosely by the test builder, so `inject` resolves to the
+  // callback overload and loses `statusCode`/`json()`. Awaiting it behind an
+  // explicit response type keeps the assertions type-safe.
+  interface InjectResponse {
+    statusCode: number;
+    body: string;
+    headers: Record<string, string | string[] | undefined>;
+    json: () => Record<string, unknown>;
+  }
+  const req = async (
+    method: string,
+    url: string,
+    payload?: unknown,
+    headers: Record<string, string> = {},
+  ): Promise<InjectResponse> =>
+    (await app.inject({
+      method: method as 'GET' | 'POST' | 'DELETE' | 'PUT' | 'PATCH',
+      url,
+      headers: { ...(payload === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+      ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+    })) as unknown as InjectResponse;
   let admin: Record<string, string>;
   let otpHeaders: Record<string, string>;
   const issue = (max_equipos = 2) => req('POST', '/api/v1/dispositivos/registros', { max_equipos }, otpHeaders);
