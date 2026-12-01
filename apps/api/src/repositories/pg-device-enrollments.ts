@@ -212,7 +212,7 @@ export class PgDeviceEnrollmentRepo {
       `INSERT INTO device_enrollment_devices
          (enrollment_id, dispositivo_id, serial_number, os_version, app_version)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (enrollment_id, serial_number) DO NOTHING
+       ON CONFLICT DO NOTHING
        RETURNING id`,
       [
         input.enrollmentId,
@@ -224,9 +224,35 @@ export class PgDeviceEnrollmentRepo {
     );
 
     if (inserted.rows.length === 0) {
-      // Same device, same registro: no quota charge (D8).
-      const current = await this.findById(input.enrollmentId);
-      return { kind: 'already', enrollment: current! };
+      // Two different conflicts can land here, and they mean different things.
+      const sameRegistro = await this.client.query<{ id: number }>(
+        `SELECT id FROM device_enrollment_devices
+          WHERE enrollment_id = $1 AND serial_number = $2`,
+        [input.enrollmentId, input.serialNumber],
+      );
+
+      if (sameRegistro.rows.length > 0) {
+        // Same device, same registro: no quota charge (D8).
+        const current = await this.findById(input.enrollmentId);
+        return { kind: 'already', enrollment: current! };
+      }
+
+      // Same PHYSICAL device under another registro (a later lote, a support
+      // re-registration). The link moves forward and the new registro pays its
+      // own quota unit; the earlier audit row keeps the previous history.
+      await this.client.query(
+        `UPDATE device_enrollment_devices
+            SET enrollment_id = $2, serial_number = $3, os_version = $4,
+                app_version = $5, registered_at = now()
+          WHERE dispositivo_id = $1 AND enrollment_id <> $2`,
+        [
+          input.dispositivoId,
+          input.enrollmentId,
+          input.serialNumber,
+          input.osVersion ?? null,
+          input.appVersion ?? null,
+        ],
+      );
     }
 
     const consumed = await this.client.query<EnrollmentRow>(

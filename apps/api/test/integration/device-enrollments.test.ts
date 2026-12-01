@@ -193,6 +193,23 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     const leaks = await pool.query<{ payload: unknown }>(`SELECT after_jsonb AS payload FROM audit_log WHERE action IN ('dispositivo.registro_emitido','dispositivo.registrado','dispositivo.entregado','dispositivo.devuelto') AND occurred_at >= $1`, [startedAt]);
     const encoded = JSON.stringify(leaks.rows);
     for (const secret of [...serials, ...codes]) expect(encoded).not.toContain(secret);
+    // A device already registered under an earlier registro can be registered
+    // again from a NEW one (a later lote, a support re-registration): the link
+    // moves forward instead of exploding on the one-registro-per-device index.
+    const second = await issue(1);
+    expect(second.statusCode).toBe(201);
+    const secondRegistro = second.json()['registro_id'] as string;
+    registroIds.push(secondRegistro);
+    const secondChain = (
+      await req('GET', `/api/v1/dispositivos/registros/${secondRegistro}/cadena`, undefined, admin)
+    ).json()['chain'] as string;
+    const reRegistered = await req('POST', `/api/v1/dispositivos/registros/${secondRegistro}/equipo`, {
+      chain: secondChain,
+      serial_number: serials[0],
+    });
+    expect(reRegistered.statusCode).toBe(201);
+    expect(reRegistered.json()).toMatchObject({ registro: { equipos_registrados: 1 } });
+
     const afterRequests = await pool.query<{ n: string }>('SELECT count(*)::text AS n FROM device_requests');
     expect(afterRequests.rows[0]!.n).toBe(beforeRequests.rows[0]!.n);
     await pool.query('DELETE FROM sessions WHERE id=$1', [sessionId]);
