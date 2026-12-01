@@ -6,10 +6,11 @@ verdad, y qué URLs públicas los sirven.
 
 ## Índice de swaggers / OpenAPI
 
-| Servicio | Swagger UI (sitio) | Spec OpenAPI (sitio) | Fuente en repo (`apps/api/docs/openapi/`) | Desplegado en `/opt` |
-|---|---|---|---|---|
-| **MFA** (incluye `get-subject`) | `https://backoffice.inecuni.com/mfa/` | `https://backoffice.inecuni.com/mfa/openapi.yaml` | `mfa.openapi.yaml` | `/opt/quorum-backoffice/docs/mfa/` |
-| **Cursos** | `https://backoffice.inecuni.com/cursos/` | `https://backoffice.inecuni.com/cursos/openapi.yaml` | `cursos.openapi.yaml` | `/opt/quorum-backoffice/docs/cursos/` |
+| Servicio                        | Swagger UI (sitio)                                  | Spec OpenAPI (sitio)                                            | Fuente en repo (`apps/api/docs/openapi/`) | Desplegado en `/opt`                             |
+| ------------------------------- | --------------------------------------------------- | --------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------------ |
+| **MFA** (incluye `get-subject`) | `https://backoffice.inecuni.com/mfa/`               | `https://backoffice.inecuni.com/mfa/openapi.yaml`               | `mfa.openapi.yaml`                        | `/opt/quorum-backoffice/docs/mfa/`               |
+| **Cursos**                      | `https://backoffice.inecuni.com/cursos/`            | `https://backoffice.inecuni.com/cursos/openapi.yaml`            | `cursos.openapi.yaml`                     | `/opt/quorum-backoffice/docs/cursos/`            |
+| **Device enrollment**           | `https://backoffice.inecuni.com/device-enrollment/` | `https://backoffice.inecuni.com/device-enrollment/openapi.yaml` | `device-enrollments.openapi.yaml`         | `/opt/quorum-backoffice/docs/device-enrollment/` |
 
 > **Alias legacy:** `backoffice.quorum.asistentepro.mx/*` redirige (301) a
 > `backoffice.inecuni.com/*` (rebranding). Ambas formas llegan al mismo contenido.
@@ -28,13 +29,14 @@ aparte). En el spec de MFA aparece como:
 
 Todo vive bajo `apps/api/docs/openapi/` (worktree `quorum-backoffice-access`, rama `main`):
 
-| Archivo | Rol |
-|---|---|
-| `mfa.openapi.yaml` | **Spec a mano** de MFA (autenticación + `get-subject`). Es la fuente de lo que se despliega a `/mfa/openapi.yaml`. |
-| `mfa.openapi.generated.yaml` | Spec **autogenerado** desde los DTOs Zod (`npm run openapi:dump`). Para revisión de drift, no se despliega. |
-| `cursos.openapi.yaml` | Spec de la superficie Cursos (`/api/v1/cursos`, `/api/v1/cursos/{id}`). |
-| `swagger-ui/index.html` | Plantilla de Swagger UI (carga `openapi.yaml` relativo). |
-| `README.md` | Este documento. |
+| Archivo                           | Rol                                                                                                                                                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mfa.openapi.yaml`                | **Spec a mano** de MFA (autenticación + `get-subject`). Es la fuente de lo que se despliega a `/mfa/openapi.yaml`.                                                                                                            |
+| `mfa.openapi.generated.yaml`      | Spec **autogenerado** desde los DTOs Zod (`npm run openapi:dump`). Para revisión de drift, no se despliega.                                                                                                                   |
+| `cursos.openapi.yaml`             | Spec de la superficie Cursos (`/api/v1/cursos`, `/api/v1/cursos/{id}`).                                                                                                                                                       |
+| `device-enrollments.openapi.yaml` | **Spec curado** del plano de registro de dispositivos (registro, QR, cadena, alta, entrega, devolución e historial). Fuente de lo que se despliega a `/device-enrollment/openapi.yaml`. No participa en decisiones de acceso. |
+| `swagger-ui/index.html`           | Plantilla de Swagger UI (carga `openapi.yaml` relativo).                                                                                                                                                                      |
+| `README.md`                       | Este documento.                                                                                                                                                                                                               |
 
 ## Dónde se despliega (website)
 

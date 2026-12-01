@@ -8,9 +8,14 @@ info:
     window is accepted for 60 seconds. The server clock is authoritative.
     Registrations default to 30 minutes, allow at most 8 hours, and may be
     closed or revoked; revocation invalidates live chains. A recorded delivery
-    is not used in access decisions. E3/E3'/E4 and history paths are specified
-    in the feature API block but were not found registered in the inspected
-    route source; see the code/spec discrepancy handoff.
+    is not used in access decisions.
+
+    Every operation in this document is registered in
+    `apps/api/src/routes/device-enrollments.ts` and is present in the generated
+    OpenAPI document (`npm run openapi:dump`). The two no-session redemptions
+    (E2 and E3) carry the chain as their only authority; the administrator
+    operations require a session, the admin role and, where the act is
+    destructive, an operator OTP.
 servers:
   - url: /
     description: Relative to the API host
