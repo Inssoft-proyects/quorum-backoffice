@@ -124,36 +124,85 @@ GET  /api/v1/dispositivos/registros                      sesión + auditor
 
 ## Tasks
 
-| ID | S# | Tarea | Ruta | Commit |
-|----|----|-------|------|--------|
-| T1 | S7 | Migración `0026_device_enrollments.sql`: enum `device_enrollment_status`, tabla `device_enrollments` (`registro_id`, `actor_id`, `role_at_issue`, `nonce`, `expires_at`, `max_equipos`, `equipos_registrados`, `revoked_at`, `revoked_by`, `lote`), índices. Guard `DO $$ … EXCEPTION WHEN duplicate_object` como en 0024 | inline | work-unit |
-| T2 | S10, S13 | Migración `0027_device_assignments.sql`: enum `device_assignment_status` (`entregado`/`devuelto`/`perdido`), tabla `device_assignments`, índices únicos parciales (una entrega vigente por equipo y por marbete) | inline | work-unit |
-| T3 | S12 | Migración `0028_audit_action_device_registro.sql`: cinco etiquetas de D10 | inline | work-unit |
-| T4 | S6 | Migración `0029_students_canvas_user_nullable.sql`: `canvas_user_id` nullable + índice único parcial `WHERE canvas_user_id IS NOT NULL` (D7). **Slice de revisión propio: toca la llave de emparejamiento con Canvas** | inline | work-unit |
-| T5 | S2, S9 | DTOs Zod en `packages/shared/src/dto/device-enrollment.ts` + export en `index.ts` (snake_case, D11) | inline | work-unit |
-| T6 | S7, S10 | Repositorio `apps/api/src/repositories/pg-device-enrollments.ts`: CRUD de registros, consumo de cupo transaccional, asignaciones, historial | inline | work-unit |
-| T7 | S1, S7 | Servicio `device-enrollment-service.ts`: emitir registro, derivar y validar cadena por ventana (300 s + 60 s de gracia), releer rol vigente del emisor, cerrar registro | inline | work-unit |
-| T8 | S2, S9 | Servicio `device-enrollment-service.ts`: canje del equipo (alta o reactivación vía `DispositivosService.create`, idempotencia por `(registro, serial)`, mapeo de errores sin ecoar el serial — D9) | inline | work-unit |
-| T9 | S3, S5, S6 | Resolución dual del marbete (D5) + upsert de `marbetes` y `students_cache` + regla de precedencia con Canvas y auditoría `discrepancia_sis` (D6) | inline | work-unit |
-| T10 | S10, S13 | Servicio `device-assignment-service.ts`: entrega, reemplazo con revocación de la vigente, devolución (E4) | inline | work-unit |
-| T11 | S3, D4 | `CreateMarbeteRequest`: relajar `code` a formato SIS (6 alfanuméricos) + `secret_code` opcional con `code_hash = sha256(secret_code)` | inline | work-unit |
-| T12 | — | Renderer QR server-side + `GET /registros/{id}/qr.svg` (D12, reutilizando el patrón de `quorum-qr/apps/api/src/services/qr-service.ts`) | inline | work-unit |
-| T13 | S1, S7, S8 | Rutas `apps/api/src/routes/device-enrollments.ts` + registro en `app.ts` + envelopes en `plugins/swagger.ts` | inline | work-unit |
-| T14 | S7, S12 | Tests unit (rotación, gracia, cupo, idempotencia, resolución dual, precedencia) + integración (401/403/409/410/422, carrera por marbete, auditoría) RED→GREEN | inline | work-unit |
-| T15 | S13 | Smoke E2E por HTTP: `apps/api/scripts/device-enrollment-smoke.sh` (registro → QR → alta → entrega → devolución), con Postgres y Redis reales | inline | work-unit |
-| T16 | — | Docs: `apps/api/docs/openapi/device-enrollments.openapi.yaml` curado + documento generado + `apps/api/docs/mfa-mobile.md` sección "Registros" + `RUNBOOK.md` + `ENDPOINTS.md` | inline | work-unit |
-| T17 | S1–S13 | Verificación independiente (`gentle-ai-verify`): alto riesgo por identidad, esquema y contrato consumido por un equipo externo | `gentle-ai-verify` | — |
-| T18 | S1–S13 | Commits de unidad de trabajo sobre `feat/device-enrollment-registro` (Conventional Commits, ~400 líneas authored por unidad) | inline | work-unit |
+| ID  | S#         | Tarea                                                                                                                                                                                                                                                                                                                     | Ruta               | Commit    |
+| --- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ | --------- |
+| T1  | S7         | Migración `0026_device_enrollments.sql`: enum `device_enrollment_status`, tabla `device_enrollments` (`registro_id`, `actor_id`, `role_at_issue`, `nonce`, `expires_at`, `max_equipos`, `equipos_registrados`, `revoked_at`, `revoked_by`, `lote`), índices. Guard `DO $$ … EXCEPTION WHEN duplicate_object` como en 0024 | inline             | work-unit |
+| T2  | S10, S13   | Migración `0027_device_assignments.sql`: enum `device_assignment_status` (`entregado`/`devuelto`/`perdido`), tabla `device_assignments`, índices únicos parciales (una entrega vigente por equipo y por marbete)                                                                                                          | inline             | work-unit |
+| T3  | S12        | Migración `0028_audit_action_device_registro.sql`: cinco etiquetas de D10                                                                                                                                                                                                                                                 | inline             | work-unit |
+| T4  | S6         | Migración `0029_students_canvas_user_nullable.sql`: `canvas_user_id` nullable + índice único parcial `WHERE canvas_user_id IS NOT NULL` (D7). **Slice de revisión propio: toca la llave de emparejamiento con Canvas**                                                                                                    | inline             | work-unit |
+| T5  | S2, S9     | DTOs Zod en `packages/shared/src/dto/device-enrollment.ts` + export en `index.ts` (snake_case, D11)                                                                                                                                                                                                                       | inline             | work-unit |
+| T6  | S7, S10    | Repositorio `apps/api/src/repositories/pg-device-enrollments.ts`: CRUD de registros, consumo de cupo transaccional, asignaciones, historial                                                                                                                                                                               | inline             | work-unit |
+| T7  | S1, S7     | Servicio `device-enrollment-service.ts`: emitir registro, derivar y validar cadena por ventana (300 s + 60 s de gracia), releer rol vigente del emisor, cerrar registro                                                                                                                                                   | inline             | work-unit |
+| T8  | S2, S9     | Servicio `device-enrollment-service.ts`: canje del equipo (alta o reactivación vía `DispositivosService.create`, idempotencia por `(registro, serial)`, mapeo de errores sin ecoar el serial — D9)                                                                                                                        | inline             | work-unit |
+| T9  | S3, S5, S6 | Resolución dual del marbete (D5) + upsert de `marbetes` y `students_cache` + regla de precedencia con Canvas y auditoría `discrepancia_sis` (D6)                                                                                                                                                                          | inline             | work-unit |
+| T10 | S10, S13   | Servicio `device-assignment-service.ts`: entrega, reemplazo con revocación de la vigente, devolución (E4)                                                                                                                                                                                                                 | inline             | work-unit |
+| T11 | S3, D4     | `CreateMarbeteRequest`: relajar `code` a formato SIS (6 alfanuméricos) + `secret_code` opcional con `code_hash = sha256(secret_code)`                                                                                                                                                                                     | inline             | work-unit |
+| T12 | —          | Renderer QR server-side + `GET /registros/{id}/qr.svg` (D12, reutilizando el patrón de `quorum-qr/apps/api/src/services/qr-service.ts`)                                                                                                                                                                                   | inline             | work-unit |
+| T13 | S1, S7, S8 | Rutas `apps/api/src/routes/device-enrollments.ts` + registro en `app.ts` + envelopes en `plugins/swagger.ts`                                                                                                                                                                                                              | inline             | work-unit |
+| T14 | S7, S12    | Tests unit (rotación, gracia, cupo, idempotencia, resolución dual, precedencia) + integración (401/403/409/410/422, carrera por marbete, auditoría) RED→GREEN                                                                                                                                                             | inline             | work-unit |
+| T15 | S13        | Smoke E2E por HTTP: `apps/api/scripts/device-enrollment-smoke.sh` (registro → QR → alta → entrega → devolución), con Postgres y Redis reales                                                                                                                                                                              | inline             | work-unit |
+| T16 | —          | Docs: `apps/api/docs/openapi/device-enrollments.openapi.yaml` curado + documento generado + `apps/api/docs/mfa-mobile.md` sección "Registros" + `RUNBOOK.md` + `ENDPOINTS.md`                                                                                                                                             | inline             | work-unit |
+| T17 | S1–S13     | Verificación independiente (`gentle-ai-verify`): alto riesgo por identidad, esquema y contrato consumido por un equipo externo                                                                                                                                                                                            | `gentle-ai-verify` | —         |
+| T18 | S1–S13     | Commits de unidad de trabajo sobre `feat/device-enrollment-registro` (Conventional Commits, ~400 líneas authored por unidad)                                                                                                                                                                                              | inline             | work-unit |
 
 ## Riesgos registrados
 
-| Riesgo | Mitigación |
-|---|---|
-| T4 relaja `students_cache.canvas_user_id` (NOT NULL UNIQUE → nullable) | slice de revisión propio + verificación independiente + búsqueda de todos los `findByCanvasId` afectados |
-| Escritura a Canvas (alta del alumno) | sub-paso explícito, auditado, con bandera de configuración; falla cerrada y deja la entrega en `alta_pendiente` |
-| Cadena filtrada | ventana 5 min + 60 s, cupo, rol vigente releído, revocación de un clic, auditoría del canje con IP y user-agent |
-| `identifierForVendor` de iOS cambia al reinstalar | no hay deduplicación fiable: se exponen "equipos registrados sin entrega" para que el administrador revoque el obsoleto |
-| El marbete ya no es secreto si la capa lenticular solo lleva el SIS | D4 permite `secret_code`; documentar que en ese caso la fuerza probatoria del flujo de acceso descansa en el OTP |
+| Riesgo                                                                 | Mitigación                                                                                                              |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| T4 relaja `students_cache.canvas_user_id` (NOT NULL UNIQUE → nullable) | slice de revisión propio + verificación independiente + búsqueda de todos los `findByCanvasId` afectados                |
+| Escritura a Canvas (alta del alumno)                                   | sub-paso explícito, auditado, con bandera de configuración; falla cerrada y deja la entrega en `alta_pendiente`         |
+| Cadena filtrada                                                        | ventana 5 min + 60 s, cupo, rol vigente releído, revocación de un clic, auditoría del canje con IP y user-agent         |
+| `identifierForVendor` de iOS cambia al reinstalar                      | no hay deduplicación fiable: se exponen "equipos registrados sin entrega" para que el administrador revoque el obsoleto |
+| El marbete ya no es secreto si la capa lenticular solo lleva el SIS    | D4 permite `secret_code`; documentar que en ese caso la fuerza probatoria del flujo de acceso descansa en el OTP        |
+
+## Commits
+
+Corte de revisión `d3d105c..HEAD`. Una unidad de trabajo por tarea.
+
+| Tarea | Commit                                                                   |
+| ----- | ------------------------------------------------------------------------ |
+| T1    | `c5d387f` feat(api): add the device enrollment schema                    |
+| T2    | `8a3b9eb` feat(api): add the device delivery log                         |
+| T3    | `0c5972e` feat(api): add the registration-plane audit labels             |
+| T4    | `1ef4581` feat(api): allow a student known only by the SIS               |
+| T5    | `9f179ff` feat(shared): add the device enrollment mobile contract        |
+| T6    | `9d0a8cf` feat(api): add the device enrollment repository                |
+| T7    | `2b3d8d3` feat(api): issue enrollment registros with a per-window chain  |
+| T8    | `254fb60` feat(api): redeem a device with the enrollment chain           |
+| T9    | `a68e3cf` feat(api): resolve the marbete from either physical layer      |
+| T10   | `6acd97b` feat(api): record device deliveries and returns                |
+| T11   | `b18dc04` feat(shared): accept the SIS as the marbete number             |
+| T12   | `e915de5` feat(api): render the enrollment QR on the server              |
+| T13   | `f501572` feat(api): expose the enrollment and delivery endpoints        |
+| T14   | `8ae8ff9` test(api): pin the enrollment journey against real Postgres    |
+| T15   | `78687cb` test(api): add the enrollment end-to-end smoke script          |
+| T16   | `3627bc4` docs(api): publish the enrollment contract for the mobile team |
+
+## Desviaciones respecto del documento
+
+Cada una con la evidencia que la forzó; ninguna reabre D1–D12.
+
+1. **T4 no usa índice único parcial.** PostgreSQL rechaza un índice parcial como destino de una FK, y
+   `sessions.canvas_user_id` referencia `students_cache(canvas_user_id)`:
+   `error: cannot drop constraint students_cache_canvas_user_id_key ... because other objects depend on it`.
+   Se conserva la restricción `UNIQUE` completa, que ya permite infinitos `NULL` (en un `UNIQUE` los `NULL` son
+   distintos) y satisface «único cuando existe» sin tocar `sessions`.
+2. **Tabla hija `device_enrollment_devices`.** T1 enumera las columnas de `device_enrollments` pero D8 exige
+   idempotencia por `(registro, serial)` y E3 exige `403 deny.serial_fuera_del_registro`; ambas cosas necesitan
+   almacenar qué equipos pertenecen a un registro. Se añade la tabla hija con `UNIQUE (enrollment_id, serial_number)`
+   y `UNIQUE (dispositivo_id)`.
+3. **`role_at_issue` es `TEXT`, no `user_role`.** Las suites de integración preexistentes hacen
+   `DROP TYPE user_role CASCADE`, que se lleva por delante la columna y deja la tabla mutilada; además un snapshot
+   histórico no debe depender de un enum vivo.
+4. **`discrepancia_sis` no es una etiqueta de `audit_action`.** Un `INSERT` con esa acción fallaría con 500 en el
+   primer caso real. Se audita `marbete.assign` con el bloque `discrepancia_sis` en el payload, y el colaborador de
+   auditoría está tipado por el escritor real para que una etiqueta inexistente no vuelva a compilar.
+5. **Se añade `DELETE /api/v1/dispositivos/registros/{id}`.** El bloque `## API` del documento no lo enumera, pero D2
+   exige revocación en un clic y `cerrar` (E1c) no alcanza el estado terminal `revoked`.
+6. **El QR no lleva logo.** D12 describe el precedente de `quorum-qr` (corrección H, logo al 30 %). Aquí se mantiene
+   la corrección H y se omite el logo: el backoffice no tiene pipeline de assets y el overlay solo reduce la superficie
+   que lee la cámara.
+7. **`ENDPOINTS.md` no existía.** T16 lo daba por existente; se crea como índice de endpoints del suite.
 
 ## Log
 
