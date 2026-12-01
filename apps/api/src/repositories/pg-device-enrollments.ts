@@ -208,7 +208,39 @@ export class PgDeviceEnrollmentRepo {
     osVersion?: string | null;
     appVersion?: string | null;
   }): Promise<{ kind: 'registered' | 'already'; enrollment: EnrollmentRow }> {
-    const inserted = await this.client.query<{ id: number }>(
+    // The child insert and the quota charge MUST commit together. When the
+    // repository was built with a Pool it owns the transaction; when it already
+    // runs on a client, the caller owns it. Without this, a full/closed/expired
+    // registro would leave the device linked and the quota uncharged, and the
+    // retry would then answer "already".
+    if (typeof (this.client as pg.Pool).connect === 'function') {
+      const client = await (this.client as pg.Pool).connect();
+      try {
+        await client.query('BEGIN');
+        const result = await this.registerDeviceAtomic(input, client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+    }
+    return this.registerDeviceAtomic(input, this.client);
+  }
+
+  private async registerDeviceAtomic(
+    input: {
+      enrollmentId: number;
+      dispositivoId: number;
+      serialNumber: string;
+      osVersion?: string | null;
+      appVersion?: string | null;
+    },
+    client: Client,
+  ): Promise<{ kind: 'registered' | 'already'; enrollment: EnrollmentRow }> {
+    const inserted = await client.query<{ id: number }>(
       `INSERT INTO device_enrollment_devices
          (enrollment_id, dispositivo_id, serial_number, os_version, app_version)
        VALUES ($1, $2, $3, $4, $5)
@@ -225,7 +257,7 @@ export class PgDeviceEnrollmentRepo {
 
     if (inserted.rows.length === 0) {
       // Two different conflicts can land here, and they mean different things.
-      const sameRegistro = await this.client.query<{ id: number }>(
+      const sameRegistro = await client.query<{ id: number }>(
         `SELECT id FROM device_enrollment_devices
           WHERE enrollment_id = $1 AND serial_number = $2`,
         [input.enrollmentId, input.serialNumber],
@@ -240,7 +272,7 @@ export class PgDeviceEnrollmentRepo {
       // Same PHYSICAL device under another registro (a later lote, a support
       // re-registration). The link moves forward and the new registro pays its
       // own quota unit; the earlier audit row keeps the previous history.
-      await this.client.query(
+      await client.query(
         `UPDATE device_enrollment_devices
             SET enrollment_id = $2, serial_number = $3, os_version = $4,
                 app_version = $5, registered_at = now()
@@ -255,7 +287,7 @@ export class PgDeviceEnrollmentRepo {
       );
     }
 
-    const consumed = await this.client.query<EnrollmentRow>(
+    const consumed = await client.query<EnrollmentRow>(
       `UPDATE device_enrollments
           SET equipos_registrados = equipos_registrados + 1
         WHERE id = $1
