@@ -24,7 +24,13 @@ type Client = pg.Pool | pg.PoolClient;
 
 export interface StudentRow {
   id: number;
-  canvas_user_id: number;
+  /**
+   * Canvas pairing key. NULL since 0029 for a student created from the marbete
+   * SIS alone (D7): the Canvas creation is an explicit audited sub-step, not a
+   * side effect of scanning a label. Every lookup that takes a canvas user id
+   * still receives a number; only the row a SIS-only lookup returns can be null.
+   */
+  canvas_user_id: number | null;
   /**
    * SIS matrícula (6-char uppercase alnum). NULL for legacy rows
    * inserted before 0020, and the surface identity for synthetic
@@ -46,6 +52,27 @@ export interface StudentRow {
 
 export class PgStudentRepo {
   constructor(private readonly client: Client) {}
+
+  async findBySisId(sisId: string): Promise<StudentRow | null> {
+    const r = await this.client.query<StudentRow>(
+      `SELECT id, canvas_user_id, sis_id, full_name, email, last_synced_at, is_active
+         FROM students_cache WHERE sis_id = $1`,
+      [sisId],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  async insertSisOnly(sisId: string): Promise<StudentRow> {
+    const r = await this.client.query<StudentRow>(
+      `INSERT INTO students_cache (sis_id, canvas_user_id, full_name, email)
+       VALUES ($1, NULL, NULL, NULL)
+       RETURNING id, canvas_user_id, sis_id, full_name, email, last_synced_at, is_active`,
+      [sisId],
+    );
+    const row = r.rows[0];
+    if (!row) throw new Error('insert_failed');
+    return row;
+  }
 
   async findByCanvasId(canvasUserId: number): Promise<StudentRow | null> {
     const r = await this.client.query<StudentRow>(

@@ -54,6 +54,16 @@ export class PgMarbeteRepo {
     return r.rows[0] ?? null;
   }
 
+  async findByCodeHash(codeHash: string): Promise<MarbeteRow | null> {
+    const r = await this.client.query<MarbeteRow>(
+      `SELECT id, public_uid, status, assigned_student_id, assigned_at,
+              created_at, created_by, deleted_at, deletion_reason
+         FROM marbetes WHERE code_hash = $1`,
+      [codeHash],
+    );
+    return r.rows[0] ?? null;
+  }
+
   async findByPublicUid(publicUid: string): Promise<MarbeteRow | null> {
     const r = await this.client.query<MarbeteRow>(
       `SELECT id, public_uid, status, assigned_student_id, assigned_at,
@@ -129,6 +139,17 @@ export class PgMarbeteRepo {
     return row;
   }
 
+  async rebind(id: number, studentId: number): Promise<MarbeteRow | null> {
+    const r = await this.client.query<MarbeteRow>(
+      `UPDATE marbetes SET assigned_student_id = $2, assigned_at = now()
+        WHERE id = $1
+        RETURNING id, public_uid, status, assigned_student_id, assigned_at,
+                  created_at, created_by, deleted_at, deletion_reason`,
+      [id, studentId],
+    );
+    return r.rows[0] ?? null;
+  }
+
   async assign(id: number, studentId: number | null): Promise<MarbeteRow | null> {
     const r = await this.client.query<MarbeteRow>(
       `UPDATE marbetes
@@ -169,7 +190,8 @@ export class PgMarbeteRepo {
 
   async studentOf(studentId: number): Promise<{
     id: number;
-    canvas_user_id: number;
+    /** NULL for a student created from the marbete SIS alone (0029/D7). */
+    canvas_user_id: number | null;
     sis_id: string | null;
     full_name: string | null;
     email: string | null;

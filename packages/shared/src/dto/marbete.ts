@@ -125,7 +125,8 @@ export interface MarbeteDetailResponse extends MarbeteResponse {
    */
   student: {
     id: number;
-    canvasUserId: number;
+    /** NULL for a student created from the SIS alone (0029/D7). */
+    canvasUserId: number | null;
     sisId: string | null;
     fullName: string | null;
     email: string | null;

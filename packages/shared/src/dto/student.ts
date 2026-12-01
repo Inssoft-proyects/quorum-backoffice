@@ -28,8 +28,16 @@ import { z } from 'zod';
 export const StudentResponse = z.object({
   /** Internal `students_cache.id` (FK target from marbetes / dispositivos). */
   id: z.number().int().positive(),
-  /** External Canvas user id; the wire key the route accepts. */
-  canvasUserId: z.number().int().positive(),
+  /**
+   * External Canvas user id; the wire key the route accepts.
+   *
+   * NULL since 0029 for a student that exists from the marbete SIS alone (D7):
+   * the Canvas creation is an explicit audited sub-step, so the operator UI must
+   * be able to render a student that Canvas does not know yet. Every query that
+   * takes a canvas user id still requires a number; only the row itself can
+   * carry null.
+   */
+  canvasUserId: z.number().int().positive().nullable(),
   /** SIS matrícula (6-char uppercase alnum). NULL for legacy rows. */
   sisId: z.string().nullable(),
   /** Canvas-side display name. NULL for synthetic high-privacy rows. */

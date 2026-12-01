@@ -112,6 +112,19 @@ export interface AssignBulkInternalResult {
   total: number;
 }
 
+/**
+ * A matricula row is Canvas-derived: the query joins `students_cache` on
+ * `canvas_user_id`, so a SIS-only student (NULL pairing key, D7) can never
+ * appear here. Fail closed instead of widening a wire contract that has no
+ * meaning for this surface.
+ */
+function requireCanvasUserId(value: number | null): number {
+  if (value === null) {
+    throw AppError.internal('matricula row without canvas_user_id');
+  }
+  return value;
+}
+
 export class MatriculasService {
   private readonly repo: PgMatriculasRepo;
   private readonly marbetes: PgMarbeteRepo;
@@ -688,7 +701,7 @@ export class MatriculasService {
         }
       : null;
     return {
-      canvasUserId: row.canvas_user_id,
+      canvasUserId: requireCanvasUserId(row.canvas_user_id),
       // The wire contract is nullable on `fullName` and `email` (the
       // SIS-only rows have `null` on the Canvas side). We forward the
       // DB values verbatim — no `?? ''` coercion — so the UI can

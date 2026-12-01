@@ -33,7 +33,11 @@ interface ServiceDeps {
  */
 export interface StudentDetailResponse {
   id: number;
-  canvasUserId: number;
+  /**
+   * NULL for a student that exists from the marbete SIS alone (D7): the Canvas
+   * pairing key is only written by the explicit audited Canvas alta sub-step.
+   */
+  canvasUserId: number | null;
   /**
    * SIS matrícula (6-char uppercase alnum). NULL for legacy rows
    * inserted before migration 0020. The wire surface is
