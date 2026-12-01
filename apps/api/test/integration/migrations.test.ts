@@ -84,6 +84,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0026_device_enrollments.sql',
       '0027_device_assignments.sql',
       '0028_audit_action_device_registro.sql',
+      '0029_students_canvas_user_nullable.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -120,6 +121,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0026_device_enrollments.sql',
       '0027_device_assignments.sql',
       '0028_audit_action_device_registro.sql',
+      '0029_students_canvas_user_nullable.sql',
     ]);
   });
 
@@ -406,6 +408,64 @@ describe('migrations runner (integration, real PG)', () => {
         'dispositivo.entrega_reemplazada',
       ]),
     );
+  });
+
+  it('0029 makes canvas_user_id nullable while keeping both keys unique when present', async () => {
+    // D7: a student identified only by the marbete SIS must be storable, and
+    // the Canvas pairing key must stay unique when it exists.
+    const col = await pool.query<{ is_nullable: string }>(
+      `SELECT is_nullable FROM information_schema.columns
+        WHERE table_name = 'students_cache' AND column_name = 'canvas_user_id'`,
+    );
+    expect(col.rows[0]?.is_nullable).toBe('YES');
+
+    // The whole-column UNIQUE constraint is deliberately KEPT: it is the
+    // foreign-key target of sessions.canvas_user_id, PostgreSQL does not accept
+    // a partial unique index there, and NULLs are distinct in a UNIQUE
+    // constraint anyway. Dropping or replacing it would break `sessions`.
+    const constraint = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+        WHERE conrelid = 'students_cache'::regclass
+          AND conname = 'students_cache_canvas_user_id_key'`,
+    );
+    expect(constraint.rows).toHaveLength(1);
+
+    const sessionsFk = await pool.query<{ conname: string }>(
+      `SELECT conname FROM pg_constraint
+        WHERE conrelid = 'sessions'::regclass
+          AND conname = 'sessions_canvas_user_id_fkey'`,
+    );
+    expect(sessionsFk.rows).toHaveLength(1);
+
+    const insertSisOnly = (sisId: string) =>
+      pool.query(
+        `INSERT INTO students_cache (canvas_user_id, sis_id, full_name)
+         VALUES (NULL, $1, 'SIS only student')`,
+        [sisId],
+      );
+
+    try {
+      // Two SIS-only students coexist: NULL never collides with NULL.
+      await expect(insertSisOnly('SIS-D7-A')).resolves.toBeDefined();
+      await expect(insertSisOnly('SIS-D7-B')).resolves.toBeDefined();
+
+      // The SIS stays unique when present (0020 kept working).
+      await expect(insertSisOnly('SIS-D7-A')).rejects.toThrow(/uq_students_sis_id/);
+
+      // The Canvas key stays unique when present.
+      await pool.query(
+        `INSERT INTO students_cache (canvas_user_id, full_name) VALUES (880029, 'canvas A')`,
+      );
+      await expect(
+        pool.query(
+          `INSERT INTO students_cache (canvas_user_id, full_name) VALUES (880029, 'canvas B')`,
+        ),
+      ).rejects.toThrow(/students_cache_canvas_user_id_key/);
+    } finally {
+      await pool.query(
+        `DELETE FROM students_cache WHERE sis_id LIKE 'SIS-D7-%' OR canvas_user_id = 880029`,
+      );
+    }
   });
 
   it('audit_log UPDATE/DELETE revoked from PUBLIC in ACL', async () => {
