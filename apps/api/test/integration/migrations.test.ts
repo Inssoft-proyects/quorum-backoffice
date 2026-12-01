@@ -83,6 +83,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0025_audit_action_device_request.sql',
       '0026_device_enrollments.sql',
       '0027_device_assignments.sql',
+      '0028_audit_action_device_registro.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -118,6 +119,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0025_audit_action_device_request.sql',
       '0026_device_enrollments.sql',
       '0027_device_assignments.sql',
+      '0028_audit_action_device_registro.sql',
     ]);
   });
 
@@ -386,6 +388,24 @@ describe('migrations runner (integration, real PG)', () => {
       ]);
       await pool.query('DELETE FROM students_cache WHERE id = $1', [studentId]);
     }
+  });
+
+  it('0028 adds the registration-plane audit labels and none of them reuse dispositivo.assign', async () => {
+    // D10: the new flow gets its own five labels. Reusing the deprecated
+    // access-binding labels would falsify the audit trail.
+    const r = await pool.query<{ enum_label: string }>(
+      "SELECT unnest(enum_range(NULL::audit_action))::text AS enum_label",
+    );
+    const labels = r.rows.map((row) => row.enum_label);
+    expect(labels).toEqual(
+      expect.arrayContaining([
+        'dispositivo.registro_emitido',
+        'dispositivo.registrado',
+        'dispositivo.entregado',
+        'dispositivo.devuelto',
+        'dispositivo.entrega_reemplazada',
+      ]),
+    );
   });
 
   it('audit_log UPDATE/DELETE revoked from PUBLIC in ACL', async () => {

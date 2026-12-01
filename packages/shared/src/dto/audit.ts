@@ -61,6 +61,16 @@ export const AuditAction = z.enum([
   'device_request.create',
   'device_request.approve',
   'device_request.reject',
+  // Device enrollment (registration plane). These describe the administrator-
+  // driven flow: open a registro, register a device, deliver it against a
+  // marbete, return it, replace a delivery. They are NOT the deprecated
+  // 'dispositivo.assign' / 'dispositivo.unassign' pair, which meant an ACCESS
+  // binding and was retired in 0022. SQL labels added in migration 0028.
+  'dispositivo.registro_emitido',
+  'dispositivo.registrado',
+  'dispositivo.entregado',
+  'dispositivo.devuelto',
+  'dispositivo.entrega_reemplazada',
 ]);
 export type AuditAction = z.infer<typeof AuditAction>;
 
