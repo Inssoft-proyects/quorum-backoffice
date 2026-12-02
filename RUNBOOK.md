@@ -373,6 +373,32 @@ If a marbete was handed out by mistake, use the supported return operation to en
 
 **Migration 0029 rollback:** `canvas_user_id` becoming nullable is additive. To restore `NOT NULL`, first verify there are no NULL rows (for example, `SELECT count(*) FROM students_cache WHERE canvas_user_id IS NULL;`). Re-add `NOT NULL` only when the count is zero; otherwise rollback is not safe until those rows are resolved. The partial unique index must also be considered when restoring the original uniqueness constraint.
 
+### Publish an OpenAPI surface (Swagger UI + spec)
+
+Each surface is published as static files inside the mounted volume, and the vhost serves them as-is.
+The spec versioned in the repository is the source; `*.generated.yaml` (`npm run openapi:dump`) exists
+only to review drift and is never deployed.
+
+| Surface           | Swagger UI                                          | Spec                               | Source in repo                    | Target under `/opt`                              |
+| ----------------- | --------------------------------------------------- | ---------------------------------- | --------------------------------- | ------------------------------------------------ |
+| MFA               | `https://backoffice.inecuni.com/mfa/`               | `…/mfa/openapi.yaml`               | `mfa.openapi.yaml`                | `/opt/quorum-backoffice/docs/mfa/`               |
+| Cursos            | `https://backoffice.inecuni.com/cursos/`            | `…/cursos/openapi.yaml`            | `cursos.openapi.yaml`             | `/opt/quorum-backoffice/docs/cursos/`            |
+| Device enrollment | `https://backoffice.inecuni.com/device-enrollment/` | `…/device-enrollment/openapi.yaml` | `device-enrollments.openapi.yaml` | `/opt/quorum-backoffice/docs/device-enrollment/` |
+
+Publishing a surface follows the MFA precedent: create the target directory, keep a timestamped backup
+of the previous spec, copy the curated spec and the Swagger UI template, fix ownership and permissions,
+then request the public URL and expect a 200.
+
+A 404 on the public URL means the vhost is not serving that directory yet: the URL follows the
+convention but the surface is not published.
+
+> The API also serves its own Swagger UI at `/docs` (with `/docs/json` and `/docs/yaml`) whenever
+> `NODE_ENV != test`. That is the only endpoint covering all 53 operations at once; the static specs
+> are per surface.
+>
+> The `backoffice.quorum.asistentepro.mx` alias did not resolve from the development host while this
+> table was verified, so the documented 301 redirect is unconfirmed.
+
 ### Device assignment (admin + OTP)
 
 > **Retired (fase 2 / dispositivos-assignment-retirement, 2026-10-16).**
