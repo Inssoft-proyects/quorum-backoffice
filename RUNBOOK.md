@@ -385,12 +385,33 @@ only to review drift and is never deployed.
 | Cursos            | `https://backoffice.inecuni.com/cursos/`            | `…/cursos/openapi.yaml`            | `cursos.openapi.yaml`             | `/opt/quorum-backoffice/docs/cursos/`            |
 | Device enrollment | `https://backoffice.inecuni.com/device-enrollment/` | `…/device-enrollment/openapi.yaml` | `device-enrollments.openapi.yaml` | `/opt/quorum-backoffice/docs/device-enrollment/` |
 
-Publishing a surface follows the MFA precedent: create the target directory, keep a timestamped backup
-of the previous spec, copy the curated spec and the Swagger UI template, fix ownership and permissions,
-then request the public URL and expect a 200.
+Publishing a surface has TWO parts, and skipping the second is why a new surface answers 404 while the
+vhost is healthy:
 
-A 404 on the public URL means the vhost is not serving that directory yet: the URL follows the
-convention but the surface is not published.
+1. **Files.** Create the target directory, keep a timestamped backup of the previous spec, copy the
+   curated spec as `openapi.yaml` plus that surface's Swagger UI template as `index.html`, and fix
+   ownership and permissions (root:root, 644, directory 755).
+2. **Nginx.** The vhost maps each surface with an explicit `location` block in
+   `/etc/nginx/snippets/loc-backoffice.conf`; anything without one falls through to `location /` and
+   the Next.js app answers instead. Back up the snippet, add the two blocks, run `nginx -t`, reload,
+   and only then request the public URL.
+
+```nginx
+location /device-enrollment/ {
+    root /opt/quorum-backoffice/docs;
+    index index.html;
+    try_files $uri $uri/ =404;
+}
+location = /device-enrollment/openapi.yaml {
+    root /opt/quorum-backoffice/docs;
+    add_header Content-Type application/yaml;
+}
+```
+
+A 404 on the public URL means step 2 is missing (or the directory was never created): the URL follows
+the convention but the surface is not published. Note the served spec carries two `content-type`
+headers (`application/octet-stream` from the mime table, then `application/yaml` from `add_header`);
+that is the existing behaviour of the MFA and Cursos surfaces too, not a regression.
 
 > The API also serves its own Swagger UI at `/docs` (with `/docs/json` and `/docs/yaml`) whenever
 > `NODE_ENV != test`. That is the only endpoint covering all 53 operations at once; the static specs
