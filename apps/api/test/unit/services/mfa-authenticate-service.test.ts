@@ -348,6 +348,15 @@ describe('MfaAuthenticateService.authenticate — policy order (unit, mocked OTP
     built = buildService();
   });
 
+  it('binds the authenticated device to the newly issued student session', async () => {
+    const device = makeDeviceRow({ id: 42 });
+    built.repo.setDevice(device);
+    built.otp.setNext({ ok: true, otpId: 'test-otp' });
+    await built.service.authenticate(baseInput(), META);
+    expect(built.repo.sessionInserts).toHaveLength(1);
+    expect(built.repo.sessionInserts[0]).toEqual(expect.objectContaining({ deviceId: 42 }));
+  });
+
   // ---- (1) marbete_unknown ----
 
   it('1a) deny.marbete_unknown when the marbete row is not found', async () => {

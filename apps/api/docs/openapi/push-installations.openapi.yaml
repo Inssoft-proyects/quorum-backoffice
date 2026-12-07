@@ -1,0 +1,48 @@
+openapi: 3.0.3
+info:
+  title: Push installation binding
+  version: 1.0.0
+paths:
+  /api/v1/push/installations/{installation_id}:
+    parameters:
+      - in: path
+        name: installation_id
+        required: true
+        schema: { type: string, pattern: '^[A-Za-z0-9_-]{32}$' }
+    put:
+      summary: Bind an FCM token to the current MFA session and device
+      security: [{ mfaCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [provider, token, platform]
+              properties:
+                provider: { type: string, enum: [fcm] }
+                token: { type: string, minLength: 1, maxLength: 4096 }
+                platform: { type: string, enum: [android, ios] }
+      responses:
+        '204': { description: Binding persisted }
+        '400': { description: Invalid input }
+        '409': { description: FCM token is already owned by another installation in this project }
+        '401': { description: Missing, invalid, or expired session }
+        '403': { description: Session lacks an active authorized device }
+        '503': { description: FCM project/environment configuration absent }
+    delete:
+      summary: Remove this installation only when owned by the current MFA session
+      security: [{ mfaCookie: [] }]
+      responses:
+        '204': { description: Binding absent or removed }
+        '400': { description: Invalid installation identifier }
+        '401': { description: Missing, invalid, or expired session }
+        '403': { description: Session lacks an active authorized device }
+        '503': { description: FCM project/environment configuration absent }
+components:
+  securitySchemes:
+    mfaCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mfa_sid

@@ -28,6 +28,17 @@ const ConfigSchema = z.object({
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 chars'),
   SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
 
+  // Firebase Cloud Messaging (push notifications for the student app).
+  //
+  // The project id identifies the Firebase project that issued the FCM
+  // token; the environment distinguishes deployments (for example
+  // "production" and "qa") that share one project. Both are resolved
+  // server-side from the deployment, never from the client request.
+  // When either value is absent the push surface fails closed: no
+  // installation is registered and no notice is sent.
+  FCM_PROJECT_ID: z.string().trim().min(1).optional(),
+  FCM_ENVIRONMENT: z.string().trim().min(1).optional(),
+
   AUTH_COOKIE_NAME: z.string().default('sid'),
   AUTH_COOKIE_SECURE: z.coerce.boolean().default(true),
   AUTH_LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),

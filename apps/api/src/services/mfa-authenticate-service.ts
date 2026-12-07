@@ -185,6 +185,7 @@ export interface MfaRepoLike {
   findDeviceBySerialNumber(serialNumber: string): Promise<MfaDeviceRow | null>;
   insertStudentSession(args: {
     id: string;
+    deviceId: number;
     canvasUserId: number;
     expiresAt: Date;
     ip: string | null;
@@ -411,6 +412,7 @@ export class MfaAuthenticateService {
       const expiresAt = new Date(Date.now() + this.sessionTtlSeconds * 1000);
       const session = await repo.insertStudentSession({
         id: sessionToken,
+        deviceId: device.id,
         canvasUserId: student.canvas_user_id,
         expiresAt,
         ip: meta.ip,

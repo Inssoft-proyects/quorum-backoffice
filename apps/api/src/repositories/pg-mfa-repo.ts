@@ -231,6 +231,7 @@ export class PgMfaRepo {
    */
   async insertStudentSession(args: {
     id: string;
+    deviceId: number;
     canvasUserId: number;
     expiresAt: Date;
     ip: string | null;
@@ -238,10 +239,10 @@ export class PgMfaRepo {
   }): Promise<MfaStudentSessionRow> {
     const r = await this.client.query<MfaStudentSessionRow>(
       `INSERT INTO sessions
-         (id, user_id, kind, canvas_user_id, expires_at, ip, user_agent)
-       VALUES ($1, NULL, 'student', $2, $3, $4::inet, $5)
+         (id, user_id, kind, canvas_user_id, expires_at, ip, user_agent, device_id)
+       VALUES ($1, NULL, 'student', $2, $3, $4::inet, $5, $6)
        RETURNING id, kind, canvas_user_id, expires_at, created_at`,
-      [args.id, args.canvasUserId, args.expiresAt, args.ip, args.userAgent],
+      [args.id, args.canvasUserId, args.expiresAt, args.ip, args.userAgent, args.deviceId],
     );
     const row = r.rows[0];
     if (!row) throw new Error('mfa_session_insert_failed');
