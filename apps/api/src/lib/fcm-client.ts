@@ -1,0 +1,47 @@
+import { createSign } from 'node:crypto';
+
+export type NoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
+export interface PushMessage { notification: { title: string; body: string }; data: Record<string, string>; android: { ttl: string; priority: 'high'; notification: { channel_id: string } }; apns: { headers: Record<string, string>; payload: { aps: { sound: string } } } }
+export type FcmFailureKind = 'invalid_token' | 'transient' | 'configuration' | 'uncertain';
+export function buildPushMessage(input: { type: NoticeType; startsAt: Date; validUntil: Date; now: Date; late: boolean }): PushMessage {
+  const ttl = Math.max(0, Math.floor((input.validUntil.getTime() - input.now.getTime()) / 1000));
+  const body = input.type === 'class_reminder' ? (input.late ? 'Tu clase comienza pronto' : 'Tu clase comienza en 10 minutos.') : input.type === 'class_rescheduled' ? 'Cambió el horario de una clase. Consulta el calendario' : 'Se canceló una clase. Consulta el calendario';
+  return { notification: { title: input.type === 'class_reminder' ? 'Recordatorio de clase' : 'Aviso de clase', body }, data: { schema: '1', type: input.type, starts_at: input.startsAt.toISOString(), valid_until: input.validUntil.toISOString() }, android: { ttl: `${ttl}s`, priority: 'high', notification: { channel_id: 'inec_class_reminders' } }, apns: { headers: { 'apns-expiration': String(Math.floor(input.validUntil.getTime() / 1000)) }, payload: { aps: { sound: 'default' } } } };
+}
+export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
+  const code = body?.error?.details?.find((x: any) => typeof x?.errorCode === 'string')?.errorCode;
+  if (code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT' && status === 404) return 'invalid_token';
+  if (status === 401 || status === 403 || status === 400) return 'configuration';
+  if (status >= 500 || status === 429) return 'transient';
+  return 'configuration';
+}
+export interface FcmSendInput { projectId: string; token: string; message: PushMessage }
+export class FcmClient {
+  constructor(private readonly env: NodeJS.ProcessEnv = process.env, private readonly fetcher: typeof fetch = fetch) {}
+  async send(input: FcmSendInput): Promise<void> {
+    const raw = this.env.FCM_SERVICE_ACCOUNT_JSON;
+    if (!raw) throw Object.assign(new Error('FCM credentials are not configured (set FCM_SERVICE_ACCOUNT_JSON).'), { kind: 'configuration' as const });
+    let account: { client_email?: string; private_key?: string; project_id?: string };
+    try { account = JSON.parse(raw); } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
+    if (!account.client_email || !account.private_key || account.project_id !== input.projectId) throw Object.assign(new Error('FCM credentials are incomplete or do not match the token project.'), { kind: 'configuration' as const });
+    const now = Math.floor(Date.now() / 1000);
+    const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+    let assertion: string;
+    try { assertion = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(account.private_key, 'base64url')}`; } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
+    let access: string;
+    try {
+      const auth = await this.fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
+      if (!auth.ok) throw new Error('auth');
+      access = (await auth.json() as { access_token?: string }).access_token ?? '';
+      if (!access) throw new Error('auth');
+    } catch { throw Object.assign(new Error('FCM authentication failed; verify deployment credentials and project configuration.'), { kind: 'configuration' as const }); }
+    try {
+      const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(input.projectId)}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: input.token, ...input.message } }) });
+      if (!response.ok) { const body = await response.json().catch(() => ({})); throw Object.assign(new Error(`FCM request failed (${response.status}).`), { kind: classifyFcmFailure(response.status, body) }); }
+    } catch (error) {
+      if ((error as { kind?: string }).kind) throw error;
+      throw Object.assign(new Error('FCM response was not received; acceptance is uncertain and this delivery will not be retried.'), { kind: 'uncertain' as const });
+    }
+  }
+}

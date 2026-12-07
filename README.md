@@ -197,6 +197,22 @@ quorum-backoffice/
 └── README.md                # este archivo
 ```
 
+## MFA push installation binding
+
+The API exposes `PUT` and `DELETE /api/v1/push/installations/{installation_id}` for authenticated student sessions. PUT accepts `{ "provider": "fcm", "token": "…", "platform": "android" | "ios" }` and both methods require the `__Host-mfa_sid` cookie from an active MFA session bound to an active, non-revoked device. `installation_id` is 32 Base64URL characters. Successful operations return 204. An installation and FCM token each have one binding per configured Firebase project across environments; a token already owned by another installation returns 409 without modifying the existing binding. DELETE only removes a row owned by that session.
+
+Set `FCM_PROJECT_ID` and `FCM_ENVIRONMENT` in the API deployment to enable registration; missing values fail closed. No Firebase credentials or message sending are implemented by this endpoint. Expired sessions are excluded by their stored expiration; revocation is rechecked on each request. Concurrent ownership changes are serialized with a PostgreSQL advisory transaction lock; conflict behavior across independent API implementations remains dependent on the database uniqueness constraint.
+
+## Push notification scheduler
+
+The API includes a background planner (not an API endpoint) that reconciles Canvas portal occurrences and durable notice jobs, then hands due notices and eligible installations to the FCM dispatch service. It starts only after Fastify is ready, is disabled in test mode, prevents overlapping runs per process, and waits for an in-flight run during shutdown. The planner and sender share the S14 `PushNoticeSink` contract; delivery attempts are owned by the sender.
+
+Enable it explicitly with `PUSH_SCHEDULER_ENABLED=true`. Configure `PUSH_SCHEDULER_POLL_INTERVAL_SECONDS` (default `60`), `PUSH_SCHEDULER_LOOKAHEAD_DAYS` (default `31`), `PUSH_SCHEDULER_RECONCILE_PAST_DAYS` (default `1`), and `PUSH_SCHEDULER_RECONCILE_FUTURE_DAYS` (default `31`). The source read reaches at least the look-ahead and reconcile-future windows; the reconcile scope controls where a complete source snapshot may tombstone missing confirmed occurrences. The source read is fully paginated before state changes; a failed page leaves occurrence/job state untouched. Configure `FCM_PROJECT_ID` and `FCM_ENVIRONMENT` as deployment values; without them the scheduler will not start.
+
+Eligibility comes from the S9 audiences endpoint, not enrollment counters. Section/group restrictions are applied by that endpoint. An unresolved restriction produces no recipients; otherwise eligible active course members are intersected with backoffice installations whose MFA session is still valid and whose device remains active and unrevoked. The sender revalidates the session, device, audience, occurrence version and status before each recipient attempt. Reminder jobs are scheduled at UTC start minus 10 minutes; reschedules and cancellations use the previous start only when it is still future and no more than 24 hours away. A reminder is omitted when the confirmed start is less than 10 minutes away.
+
+Operational limits: reconciliation only proves absence inside its configured scope, so events outside that window are not inferred cancelled. Polling is per process with database row locking to coordinate replicas; operators should monitor API availability and portal audience failures. FCM acceptance can be uncertain when a response is lost, so retries may not be safe; delivery outcome and deduplication are handled by the sender, not the planner.
+
 ## Documentos vivos
 
 - **`HANDOFF.md`** — prompt reutilizable al abrir nueva sesión Pi. Carga

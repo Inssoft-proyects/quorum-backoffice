@@ -31,6 +31,11 @@ describe('migrations runner (integration, real PG)', () => {
       DROP TABLE IF EXISTS device_enrollment_devices CASCADE;
       DROP TABLE IF EXISTS device_enrollments CASCADE;
       DROP TABLE IF EXISTS device_assignments CASCADE;
+      DROP TABLE IF EXISTS push_installations CASCADE;
+      DROP TABLE IF EXISTS push_occurrences CASCADE;
+      DROP TABLE IF EXISTS push_notice_audit CASCADE;
+      DROP TABLE IF EXISTS push_reminder_jobs CASCADE;
+      DROP TABLE IF EXISTS push_deliveries CASCADE;
       DROP TABLE IF EXISTS device_requests CASCADE;
       DROP TABLE IF EXISTS audit_log CASCADE;
       DROP TABLE IF EXISTS dispositivos CASCADE;
@@ -85,6 +90,11 @@ describe('migrations runner (integration, real PG)', () => {
       '0027_device_assignments.sql',
       '0028_audit_action_device_registro.sql',
       '0029_students_canvas_user_nullable.sql',
+      '0030_mfa_session_device.sql',
+      '0031_push_installations.sql',
+      '0032_push_occurrences.sql',
+      '0033_push_jobs.sql',
+      '0034_push_deliveries.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -122,6 +132,11 @@ describe('migrations runner (integration, real PG)', () => {
       '0027_device_assignments.sql',
       '0028_audit_action_device_registro.sql',
       '0029_students_canvas_user_nullable.sql',
+      '0030_mfa_session_device.sql',
+      '0031_push_installations.sql',
+      '0032_push_occurrences.sql',
+      '0033_push_jobs.sql',
+      '0034_push_deliveries.sql',
     ]);
   });
 

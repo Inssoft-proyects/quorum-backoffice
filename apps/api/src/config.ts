@@ -38,6 +38,11 @@ const ConfigSchema = z.object({
   // installation is registered and no notice is sent.
   FCM_PROJECT_ID: z.string().trim().min(1).optional(),
   FCM_ENVIRONMENT: z.string().trim().min(1).optional(),
+  PUSH_SCHEDULER_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
+  PUSH_SCHEDULER_POLL_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
+  PUSH_SCHEDULER_LOOKAHEAD_DAYS: z.coerce.number().int().positive().default(31),
+  PUSH_SCHEDULER_RECONCILE_PAST_DAYS: z.coerce.number().int().nonnegative().default(1),
+  PUSH_SCHEDULER_RECONCILE_FUTURE_DAYS: z.coerce.number().int().positive().default(31),
 
   AUTH_COOKIE_NAME: z.string().default('sid'),
   AUTH_COOKIE_SECURE: z.coerce.boolean().default(true),

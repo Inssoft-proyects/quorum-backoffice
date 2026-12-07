@@ -48,6 +48,13 @@ import {
   registerMfaDeviceRequestRoutes,
 } from './routes/mfa-device-requests';
 import authDepsPlugin from './plugins/auth-deps';
+import { PgPushInstallationsRepo } from './repositories/pg-push-installations';
+import { PgPushOccurrencesRepo } from './repositories/pg-push-occurrences';
+import { PgPushDeliveriesRepo } from './repositories/pg-push-deliveries';
+import { PortalPushSource } from './services/portal-push-source';
+import { PushSchedulerService } from './services/push-scheduler-service';
+import { createPushDispatchService } from './services/push-dispatch-service';
+import type { PushNotice, PushRecipient } from './services/push-notice-sink';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -172,6 +179,51 @@ export async function buildApp(overrides?: {
   //     decision; session + admin role + operator OTP)
   await registerMfaDeviceRequestRoutes(app as unknown as FastifyInstance);
   await registerDeviceRequestAdminRoutes(app as unknown as FastifyInstance);
+
+  const pushSource = new PortalPushSource({
+    baseUrl: config.CANVAS_PORTAL_API_URL,
+    serviceToken: config.CANVAS_PORTAL_API_TOKEN,
+  });
+  const pushOccurrences = new PgPushOccurrencesRepo(app.pg);
+  const pushInstallations = new PgPushInstallationsRepo(app.pg as never);
+  const pushSink = createPushDispatchService({
+    deliveries: new PgPushDeliveriesRepo(app.pg as never),
+    revalidate: async (notice: PushNotice, recipient: PushRecipient): Promise<boolean> => {
+      const current = await app.pg.query<{ valid: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM push_occurrences o
+           JOIN push_installations p ON p.installation_id=$1 AND p.canvas_user_id=$2 AND p.fcm_token=$3
+           JOIN sessions s ON s.id=p.session_id AND s.id=$4 AND s.device_id=p.device_id AND s.expires_at > now() AND s.kind='student'
+           JOIN dispositivos d ON d.id=p.device_id AND d.id=s.device_id AND d.status='active' AND d.revoked_at IS NULL
+          WHERE o.occurrence_id=$5 AND o.course_id=$6 AND o.version=$7
+            AND o.status=CASE WHEN $8='class_cancelled' THEN 'cancelled' ELSE 'confirmed' END
+            AND p.expires_at > now()
+         ) AS valid`,
+        [recipient.installationId, recipient.canvasUserId, recipient.fcmToken, recipient.sessionId,
+          notice.occurrenceId, notice.courseId, notice.version, notice.noticeType],
+      );
+      if (!current.rows[0]?.valid) return false;
+      const audience = await pushSource.getAudiences(notice.courseId, notice.occurrenceId);
+      return !audience.unresolved_restriction && audience.restriction !== 'unresolved' &&
+        audience.eligible.some((member) => member.canvas_user_id === recipient.canvasUserId && member.enrollment_state === 'active');
+    },
+  });
+  const pushScheduler = new PushSchedulerService(pushSource, pushOccurrences, pushInstallations, pushSink, {
+    intervalMs: config.PUSH_SCHEDULER_POLL_INTERVAL_SECONDS * 1000,
+    lookAheadMs: config.PUSH_SCHEDULER_LOOKAHEAD_DAYS * 86_400_000,
+    reconcilePastMs: config.PUSH_SCHEDULER_RECONCILE_PAST_DAYS * 86_400_000,
+    reconcileFutureMs: config.PUSH_SCHEDULER_RECONCILE_FUTURE_DAYS * 86_400_000,
+    environment: config.FCM_ENVIRONMENT ?? '',
+    projectId: config.FCM_PROJECT_ID ?? '',
+  });
+  app.addHook('onReady', async () => {
+    if (config.PUSH_SCHEDULER_ENABLED && config.NODE_ENV !== 'test' && process.env.NODE_ENV !== 'test' && config.FCM_PROJECT_ID && config.FCM_ENVIRONMENT) {
+      pushScheduler.start(() => app.log.error('push_scheduler_run_failed'));
+    }
+  });
+  app.addHook('onClose', async () => {
+    await pushScheduler.stop();
+  });
 
   return app;
 }
