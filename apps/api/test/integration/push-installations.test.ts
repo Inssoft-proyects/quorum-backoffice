@@ -70,7 +70,7 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
     await adminPool.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: DATABASE_URL, max: 6, options: `-c search_path=${schema}` });
     const migrationResult = await migrate({ pool, dir: MIGRATIONS_DIR });
-    expect(migrationResult.applied).toContain('0027_push_installations.sql');
+    expect(migrationResult.applied).toContain('0031_push_installations.sql');
     app = await registerApp('test');
     qaApp = await registerApp('qa');
   });
@@ -109,7 +109,7 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
     }
   });
 
-  it('runs migration 0027 and persists idempotent registration and token rotation through HTTP', async () => {
+  it('runs migration 0031 and persists idempotent registration and token rotation through HTTP', async () => {
     expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-one'))).statusCode).toBe(204);
     expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-one'))).statusCode).toBe(204);
     expect((await pool.query('SELECT * FROM push_installations')).rowCount).toBe(1);
