@@ -14,7 +14,7 @@
  *   SYNTHETIC_STUDENT_COUNT  (default 1000)
  *       Number of synthetic students to create / reuse.
  *
- *   CANVAS_BASE_URL  (default https://lms.quorum.asistentepro.mx)
+ *   CANVAS_BASE_URL  (default https://lms.inecuni.com)
  *       Base URL of the Canvas LMS instance.
  *
  *   SYNTHETIC_CANVAS_ACCOUNT_ID  (default 2)
@@ -110,7 +110,7 @@ function loadConfig(): ScriptConfig {
       `SYNTHETIC_STUDENT_COUNT must be a positive integer (got ${JSON.stringify(countRaw)})`,
     );
   }
-  const baseUrl = (process.env['CANVAS_BASE_URL'] ?? 'https://lms.quorum.asistentepro.mx').replace(
+  const baseUrl = (process.env['CANVAS_BASE_URL'] ?? 'https://lms.inecuni.com').replace(
     /\/+$/,
     '',
   );

@@ -32,7 +32,7 @@ export default defineConfig({
   use: {
     // BackOffice subdomain (Next.js basePath '/backoffice' is appended
     // per spec, e.g. `/backoffice/login` → the deployed login page).
-    baseURL: 'https://backoffice.quorum.asistentepro.mx',
+    baseURL: 'https://backoffice.inecuni.com',
     actionTimeout: 10_000,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
