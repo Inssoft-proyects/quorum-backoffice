@@ -95,6 +95,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0032_push_occurrences.sql',
       '0033_push_jobs.sql',
       '0034_push_deliveries.sql',
+      '0035_push_delivery_retries.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -137,6 +138,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0032_push_occurrences.sql',
       '0033_push_jobs.sql',
       '0034_push_deliveries.sql',
+      '0035_push_delivery_retries.sql',
     ]);
   });
 

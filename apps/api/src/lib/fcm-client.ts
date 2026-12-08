@@ -1,4 +1,4 @@
-import { createSign } from 'node:crypto';
+import { createHash, createSign } from 'node:crypto';
 
 export type NoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
 export interface PushMessage { notification: { title: string; body: string }; data: Record<string, string>; android: { ttl: string; priority: 'high'; notification: { channel_id: string } }; apns: { headers: Record<string, string>; payload: { aps: { sound: string } } } }
@@ -17,6 +17,8 @@ export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
 }
 export interface FcmSendInput { projectId: string; token: string; message: PushMessage }
 export class FcmClient {
+  private static readonly accessTokens = new Map<string, { value: string; expiresAt: number }>();
+  private static readonly tokenExchanges = new Map<string, Promise<string>>();
   constructor(private readonly env: NodeJS.ProcessEnv = process.env, private readonly fetcher: typeof fetch = fetch) {}
   async send(input: FcmSendInput): Promise<void> {
     const raw = this.env.FCM_SERVICE_ACCOUNT_JSON;
@@ -24,20 +26,38 @@ export class FcmClient {
     let account: { client_email?: string; private_key?: string; project_id?: string };
     try { account = JSON.parse(raw); } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
     if (!account.client_email || !account.private_key || account.project_id !== input.projectId) throw Object.assign(new Error('FCM credentials are incomplete or do not match the token project.'), { kind: 'configuration' as const });
-    const now = Math.floor(Date.now() / 1000);
-    const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-    const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
-    let assertion: string;
-    try { assertion = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(account.private_key, 'base64url')}`; } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
-    let access: string;
+    const cacheKey = createHash('sha256').update(`${account.client_email}\0${account.project_id}\0${account.private_key}`).digest('hex');
+    const nowMs = Date.now();
+    let access = FcmClient.accessTokens.get(cacheKey);
+    let accessToken: string;
+    if (access && access.expiresAt - 60_000 > nowMs) accessToken = access.value;
+    else {
+      let exchange = FcmClient.tokenExchanges.get(cacheKey);
+      if (!exchange) {
+        exchange = (async () => {
+          const now = Math.floor(Date.now() / 1000);
+          const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+          const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+          let assertion: string;
+          try { assertion = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(account.private_key!, 'base64url')}`; } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
+          try {
+            const auth = await this.fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
+            if (!auth.ok) throw new Error('auth');
+            const response = await auth.json() as { access_token?: string; expires_in?: number };
+            if (!response.access_token) throw new Error('auth');
+            FcmClient.accessTokens.set(cacheKey, { value: response.access_token, expiresAt: Date.now() + Math.max(0, (response.expires_in ?? 3600) * 1000) });
+            return response.access_token;
+          } catch (error) {
+            if ((error as { kind?: string }).kind === 'configuration') throw error;
+            throw Object.assign(new Error('FCM authentication failed; verify deployment credentials and project configuration.'), { kind: 'configuration' as const });
+          }
+        })();
+        FcmClient.tokenExchanges.set(cacheKey, exchange);
+      }
+      try { accessToken = await exchange; } finally { FcmClient.tokenExchanges.delete(cacheKey); }
+    }
     try {
-      const auth = await this.fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
-      if (!auth.ok) throw new Error('auth');
-      access = (await auth.json() as { access_token?: string }).access_token ?? '';
-      if (!access) throw new Error('auth');
-    } catch { throw Object.assign(new Error('FCM authentication failed; verify deployment credentials and project configuration.'), { kind: 'configuration' as const }); }
-    try {
-      const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(input.projectId)}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${access}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: input.token, ...input.message } }) });
+      const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(input.projectId)}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: input.token, ...input.message } }) });
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw Object.assign(new Error(`FCM request failed (${response.status}).`), { kind: classifyFcmFailure(response.status, body) }); }
     } catch (error) {
       if ((error as { kind?: string }).kind) throw error;
