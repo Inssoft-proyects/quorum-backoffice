@@ -63,20 +63,44 @@ export class PushSchedulerService {
 
   private async run(now: Date): Promise<void> {
     await this.reconcile(now);
-    await this.occurrences.processDue(now, async (job) => {
-      const notice = { ...job, environment: this.options.environment, projectId: this.options.projectId };
-      const audience = await this.source.getAudiences(job.courseId, job.occurrenceId);
-      if (audience.unresolved_restriction || audience.restriction === 'unresolved') {
-        return this.sink.dispatch(notice, []);
+    await this.occurrences.processDue(now, async (jobs) => {
+      const audiences = new Map<string, ReturnType<PortalPushSource['getAudiences']>>();
+      const keyFor = (job: PushNotice) => JSON.stringify([job.courseId, job.occurrenceId]);
+      for (const job of jobs) {
+        const key = keyFor(job);
+        if (!audiences.has(key)) audiences.set(key, this.source.getAudiences(job.courseId, job.occurrenceId));
       }
-      // S9 already applies section/group membership at the source boundary;
-      // retain only active course members and fail closed on malformed scope.
-      const eligibleUsers = audience.eligible
-        .filter((member) => audience.course_id === job.courseId && member.enrollment_state === 'active')
-        .map((member) => member.canvas_user_id);
-      const recipients = await this.installations.findActiveForCanvasUsers(eligibleUsers, this.options.projectId, this.options.environment);
-      return this.sink.dispatch(notice, recipients);
+      const resolved = await Promise.all(jobs.map(async (job) => {
+        try {
+          const audience = await audiences.get(keyFor(job))!;
+          if (audience.course_id !== job.courseId || audience.unresolved_restriction || audience.restriction === 'unresolved') {
+            return { job, allowed: new Set<number>(), failed: false };
+          }
+          return {
+            job,
+            // S9 already applies section/group membership at the source boundary.
+            allowed: new Set(audience.eligible.filter((member) => member.enrollment_state === 'active').map((member) => member.canvas_user_id)),
+            failed: false,
+          };
+        } catch {
+          return { job, allowed: new Set<number>(), failed: true };
+        }
+      }));
+      const allUsers = [...new Set(resolved.flatMap(({ allowed }) => [...allowed]))];
+      const recipients = await this.installations.findActiveForCanvasUsers(allUsers, this.options.projectId, this.options.environment);
+      return Promise.all(resolved.map(async ({ job, allowed, failed }) => {
+        if (failed) return { sent: 0, skipped: 0, failed: 1, uncertain: 0 };
+        const notice = { ...job, environment: this.options.environment, projectId: this.options.projectId };
+        const scopedRecipients = recipients.filter((recipient) => allowed.has(recipient.canvasUserId));
+        try {
+          return await this.sink.dispatch(notice, scopedRecipients);
+        } catch {
+          return { sent: 0, skipped: 0, failed: 1, uncertain: 0 };
+        }
+      }));
     });
+    const retrySink = this.sink as PushNoticeSink & { retryDueDeliveries?: (at: Date) => Promise<unknown> };
+    await retrySink.retryDueDeliveries?.(now);
   }
 
 }

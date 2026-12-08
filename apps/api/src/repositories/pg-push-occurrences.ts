@@ -60,7 +60,7 @@ export class PgPushOccurrencesRepo {
     });
   }
 
-  async processDue(now: Date, dispatch: (notice: PushNotice) => Promise<PushDispatchResult>, limit = 100): Promise<number> {
+  async processDue(now: Date, dispatch: (notices: PushNotice[]) => Promise<PushDispatchResult[]>, limit = 100): Promise<number> {
     return this.transaction(async (client) => {
       const due = await client.query<DueJob>(
         `SELECT j.id,j.occurrence_id AS "occurrenceId",j.course_id AS "courseId",j.version,
@@ -72,13 +72,14 @@ export class PgPushOccurrencesRepo {
         [now, limit],
       );
 
+      const dispatchable: Array<{ row: DueJob; notice: PushNotice }> = [];
       for (const row of due.rows) {
         const validState = row.version === row.currentVersion && (row.noticeType === 'class_cancelled' ? row.status === 'cancelled' : row.status === 'confirmed');
         if (!validState) {
           await client.query("UPDATE push_reminder_jobs SET state='invalidated',updated_at=$2 WHERE id=$1", [row.id, now]);
           continue;
         }
-        const notice: PushNotice = {
+        dispatchable.push({ row, notice: {
           occurrenceId: row.occurrenceId,
           courseId: row.courseId,
           version: row.version,
@@ -86,16 +87,20 @@ export class PgPushOccurrencesRepo {
           startsAt: new Date(row.startsAt),
           previousStartsAt: row.previousStartsAt ? new Date(row.previousStartsAt) : null,
           scheduledAt: new Date(row.scheduledAt),
-          // Filled by the scheduler before calling the sink.
           environment: '',
           projectId: '',
-        };
+        } });
+      }
+      if (dispatchable.length) {
+        let results: PushDispatchResult[];
         try {
-          const result = await dispatch(notice);
-          const state = result.failed > 0 ? 'failed' : 'done';
-          await client.query('UPDATE push_reminder_jobs SET state=$2,updated_at=$3 WHERE id=$1 AND state=\'pending\'', [row.id, state, now]);
+          results = await dispatch(dispatchable.map(({ notice }) => notice));
         } catch {
-          await client.query("UPDATE push_reminder_jobs SET state='failed',updated_at=$2 WHERE id=$1 AND state='pending'", [row.id, now]);
+          results = [];
+        }
+        for (const [index, { row }] of dispatchable.entries()) {
+          const state = results[index] && results[index]!.failed === 0 ? 'done' : 'failed';
+          await client.query('UPDATE push_reminder_jobs SET state=$2,updated_at=$3 WHERE id=$1 AND state=\'pending\'', [row.id, state, now]);
         }
       }
       return due.rows.length;

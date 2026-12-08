@@ -16,6 +16,21 @@ describe('PortalPushSource', () => {
     const network = new PortalPushSource({baseUrl:'https://portal.invalid',serviceToken:'secret-token',fetchImpl:(async()=>{throw new Error('secret-token network');}) as typeof fetch});
     await expect(network.fetchOccurrences(new Date(),new Date())).rejects.toMatchObject({message:'canvas_api_error'});
   });
+  it('rejects identifier strings that cannot be represented exactly by the scheduler', async () => {
+    const client = new PortalPushSource({baseUrl:'https://portal.invalid',serviceToken:'test-token',fetchImpl:(async()=>response(200,{course_id:'c1',occurrence_id:null,restriction:'course',eligible:[{canvas_user_id:'9007199254740993',enrollment_state:'active',section_ids:[],group_ids:[]}],unresolved_restriction:false,generated_at:'2026-01-01T00:00:00Z'})) as typeof fetch});
+    await expect(client.getAudiences('c1')).rejects.toMatchObject({message:'canvas_api_invalid_response'});
+  });
+  it('accepts canonical c-prefixed course ids and safely represented numeric identifiers', async () => {
+    const audience = {course_id:'c-10',occurrence_id:null,restriction:'course',eligible:[{canvas_user_id:'9007199254740991',enrollment_state:'active',section_ids:[],group_ids:[]}],unresolved_restriction:false,generated_at:'2026-01-01T00:00:00Z'};
+    const client = new PortalPushSource({baseUrl:'https://portal.invalid',serviceToken:'test-token',fetchImpl:(async()=>response(200,audience)) as typeof fetch});
+    expect(await client.getAudiences('c-10')).toMatchObject({course_id:'c-10',eligible:[{canvas_user_id:Number.MAX_SAFE_INTEGER}]});
+  });
+  it('accepts null ends_at and rejects an invalid ends_at', async () => {
+    const client = new PortalPushSource({baseUrl:'https://portal.invalid',serviceToken:'test-token',fetchImpl:(async()=>response(200,{items:[{...item,ends_at:null}],next_cursor:null})) as typeof fetch});
+    await expect(client.fetchOccurrences(new Date('2025-12-01Z'),new Date('2026-02-01Z'))).resolves.toEqual([{...item,ends_at:null}]);
+    const invalid = new PortalPushSource({baseUrl:'https://portal.invalid',serviceToken:'test-token',fetchImpl:(async()=>response(200,{items:[{...item,ends_at:'not-a-date'}],next_cursor:null})) as typeof fetch});
+    await expect(invalid.fetchOccurrences(new Date('2025-12-01Z'),new Date('2026-02-01Z'))).rejects.toMatchObject({message:'canvas_api_invalid_response'});
+  });
   it('requests corrected course/occurrence audience shape and preserves unresolved restriction', async () => {
     let requested = '';
     const audience = {course_id:'c1',occurrence_id:'o1',restriction:'unresolved',eligible:[],unresolved_restriction:true,generated_at:'2026-01-01T00:00:00Z'};

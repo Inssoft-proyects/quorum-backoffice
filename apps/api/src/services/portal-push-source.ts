@@ -2,7 +2,7 @@ import { AppError } from '../lib/errors';
 
 export interface PushOccurrence {
   occurrence_id: string; course_id: string; source: string; source_id: string;
-  starts_at: string; ends_at: string; all_day: boolean; status: 'confirmed' | 'cancelled';
+  starts_at: string; ends_at: string | null; all_day: boolean; status: 'confirmed' | 'cancelled';
   version: number; context_code: string | null; section_id: string | null; group_id: string | null; updated_at: string;
 }
 export interface PushAudienceMember { canvas_user_id: number; enrollment_state: string; section_ids: string[]; group_ids: string[] }
@@ -35,11 +35,17 @@ export class PortalPushSource {
     const params = new URLSearchParams({ course_id: courseId });
     if (occurrenceId) params.set('occurrence_id', occurrenceId);
     const body = await this.request<PushAudience>(`/api/v1/push/audiences?${params}`);
-    if (!body || body.course_id !== courseId || (body.occurrence_id ?? null) !== (occurrenceId ?? null) || !['course','section','group','unresolved'].includes(body.restriction) || typeof body.unresolved_restriction !== 'boolean' || !Array.isArray(body.eligible) || typeof body.generated_at !== 'string' || body.eligible.some((x) => !x || !Number.isInteger(x.canvas_user_id) || typeof x.enrollment_state !== 'string' || !Array.isArray(x.section_ids) || !Array.isArray(x.group_ids))) throw this.invalid();
-    return body;
+    if (!body || body.course_id !== courseId || (body.occurrence_id ?? null) !== (occurrenceId ?? null) || !['course','section','group','unresolved'].includes(body.restriction) || typeof body.unresolved_restriction !== 'boolean' || !Array.isArray(body.eligible) || typeof body.generated_at !== 'string' || body.eligible.some((x) => {
+      if (!x || typeof x.enrollment_state !== 'string' || !Array.isArray(x.section_ids) || !Array.isArray(x.group_ids)) return true;
+      const id = (x as unknown as { canvas_user_id: unknown }).canvas_user_id;
+      if (typeof id === 'number') return !Number.isSafeInteger(id) || id < 0;
+      if (typeof id !== 'string' || !/^\d+$/.test(id)) return true;
+      try { return BigInt(id) > BigInt(Number.MAX_SAFE_INTEGER); } catch { return true; }
+    })) throw this.invalid();
+    return { ...body, eligible: body.eligible.map((x) => ({ ...x, canvas_user_id: Number(x.canvas_user_id) })) };
   }
   private validOccurrence(x: PushOccurrence): boolean {
-    return !!x && typeof x.occurrence_id === 'string' && !!x.occurrence_id && typeof x.course_id === 'string' && !!x.course_id && typeof x.source === 'string' && typeof x.source_id === 'string' && !Number.isNaN(Date.parse(x.starts_at)) && !Number.isNaN(Date.parse(x.ends_at)) && ['confirmed', 'cancelled'].includes(x.status) && Number.isInteger(x.version) && typeof x.updated_at === 'string';
+    return !!x && typeof x.occurrence_id === 'string' && !!x.occurrence_id && typeof x.course_id === 'string' && !!x.course_id && typeof x.source === 'string' && typeof x.source_id === 'string' && !Number.isNaN(Date.parse(x.starts_at)) && (x.ends_at === null || (typeof x.ends_at === 'string' && !Number.isNaN(Date.parse(x.ends_at)))) && ['confirmed', 'cancelled'].includes(x.status) && Number.isInteger(x.version) && typeof x.updated_at === 'string';
   }
   private invalid(): AppError { return AppError.serviceUnavailable('canvas_api_invalid_response'); }
   private async request<T>(path: string): Promise<T> {

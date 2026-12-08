@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import Fastify from 'fastify';
 import { Pool } from 'pg';
 import { migrate } from '../../src/migrations';
 import { PgPushInstallationsRepo } from '../../src/repositories/pg-push-installations';
 import { PgPushOccurrencesRepo } from '../../src/repositories/pg-push-occurrences';
-import type { PushOccurrence } from '../../src/services/portal-push-source';
+import { PortalPushSource, type PushOccurrence } from '../../src/services/portal-push-source';
 import { PushSchedulerService } from '../../src/services/push-scheduler-service';
+import { registerPushPortalStub } from '../fixtures/push-portal-stub';
 
 const DATABASE_URL = process.env['PUSH_SCHEDULER_DISPOSABLE_DATABASE_URL'];
 const ACKNOWLEDGED = process.env['PUSH_SCHEDULER_DATABASE_DISPOSABLE'] === 'YES';
@@ -36,8 +38,8 @@ describeDisposable('push planner integration (isolated schema on disposable Post
     await adminPool.query(`CREATE SCHEMA "${schema}"`);
     pool = new Pool({ connectionString: DATABASE_URL!, max: 8, options: `-c search_path=${schema}` });
     const result = await migrate({ pool, dir: MIGRATIONS_DIR });
-    expect(result.applied).toContain('0028_push_occurrences.sql');
-    expect(result.applied).toContain('0029_push_jobs.sql');
+    expect(result.applied).toContain('0032_push_occurrences.sql');
+    expect(result.applied).toContain('0033_push_jobs.sql');
     occurrences = new PgPushOccurrencesRepo(pool);
   });
 
@@ -54,7 +56,7 @@ describeDisposable('push planner integration (isolated schema on disposable Post
   });
 
   it('re-applies planner migrations safely and exposes the exact S13/S14 job and audit names', async () => {
-    for (const filename of ['0028_push_occurrences.sql', '0029_push_jobs.sql']) {
+    for (const filename of ['0032_push_occurrences.sql', '0033_push_jobs.sql']) {
       const sql = await fs.readFile(path.join(MIGRATIONS_DIR, filename), 'utf8');
       await pool.query(sql);
       await pool.query(sql);
@@ -129,23 +131,60 @@ describeDisposable('push planner integration (isolated schema on disposable Post
     await occurrences.reconcile([makeOccurrence('stable', new Date(now.getTime() + 60 * 60_000))], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
     const before = await pool.query('SELECT * FROM push_occurrences ORDER BY occurrence_id');
     const jobsBefore = await pool.query('SELECT * FROM push_reminder_jobs ORDER BY id');
-    const source = { fetchOccurrences: jest.fn().mockRejectedValue(new Error('portal unavailable')) };
-    const scheduler = new PushSchedulerService(source as never, occurrences, {} as never, {} as never, {
-      intervalMs: 1000, lookAheadMs: 31 * 86_400_000, reconcilePastMs: 86_400_000,
-      reconcileFutureMs: 31 * 86_400_000, environment: 'test', projectId: 'project',
-    });
-    await expect(scheduler.reconcile(now)).rejects.toThrow('portal unavailable');
-    expect((await pool.query('SELECT * FROM push_occurrences ORDER BY occurrence_id')).rows).toEqual(before.rows);
-    expect((await pool.query('SELECT * FROM push_reminder_jobs ORDER BY id')).rows).toEqual(jobsBefore.rows);
+    const portal = Fastify();
+    registerPushPortalStub(portal, 'integration-token', 503);
+    const address = await portal.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const source = new PortalPushSource({ baseUrl: address, serviceToken: 'integration-token' });
+      const scheduler = new PushSchedulerService(source, occurrences, {} as never, {} as never, {
+        intervalMs: 1000, lookAheadMs: 31 * 86_400_000, reconcilePastMs: 86_400_000,
+        reconcileFutureMs: 31 * 86_400_000, environment: 'test', projectId: 'project',
+      });
+      await expect(scheduler.reconcile(now)).rejects.toMatchObject({ message: 'canvas_api_503' });
+      expect((await pool.query('SELECT * FROM push_occurrences ORDER BY occurrence_id')).rows).toEqual(before.rows);
+      expect((await pool.query('SELECT * FROM push_reminder_jobs ORDER BY id')).rows).toEqual(jobsBefore.rows);
+    } finally {
+      await portal.close();
+    }
   });
 
   it('marks a due job failed when the sink reports a recipient failure', async () => {
     const start = new Date(now.getTime() + 5 * 60_000);
-    await occurrences.reconcile([makeOccurrence('failed-job', start)], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
+    await occurrences.reconcile([makeOccurrence('failed-job', start), makeOccurrence('succeeded-job', start)], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
     await pool.query(`INSERT INTO push_reminder_jobs (occurrence_id,course_id,version,notice_type,starts_at,scheduled_at,state)
-      VALUES ('failed-job','course-push-test',1,'class_reminder',$1,$2,'pending')`, [start, new Date(now.getTime() - 1000)]);
-    await occurrences.processDue(now, async () => ({ sent: 0, skipped: 0, failed: 1, uncertain: 0 }));
-    expect((await pool.query<{ state: string }>("SELECT state FROM push_reminder_jobs WHERE occurrence_id='failed-job'")).rows[0]?.state).toBe('failed');
+      VALUES ('failed-job','course-push-test',1,'class_reminder',$1,$2,'pending'),
+             ('succeeded-job','course-push-test',1,'class_reminder',$1,$2,'pending')`, [start, new Date(now.getTime() - 1000)]);
+    const seen: string[] = [];
+    await occurrences.processDue(now, async (notices) => {
+      seen.push(...notices.map((notice) => notice.occurrenceId));
+      return notices.map((notice) => notice.occurrenceId === 'failed-job'
+        ? { sent: 0, skipped: 0, failed: 1, uncertain: 0 }
+        : { sent: 1, skipped: 0, failed: 0, uncertain: 0 });
+    });
+    expect(seen).toEqual(['failed-job', 'succeeded-job']);
+    expect((await pool.query<{ occurrence_id: string; state: string }>("SELECT occurrence_id,state FROM push_reminder_jobs WHERE occurrence_id IN ('failed-job','succeeded-job') ORDER BY occurrence_id")).rows).toEqual([
+      { occurrence_id: 'failed-job', state: 'failed' }, { occurrence_id: 'succeeded-job', state: 'done' },
+    ]);
+  });
+
+  it('parses S9 envelopes from a local portal stub and preserves fail-closed restrictions', async () => {
+    const app = Fastify();
+    registerPushPortalStub(app, 'integration-token');
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    try {
+      const source = new PortalPushSource({ baseUrl: address, serviceToken: 'integration-token' });
+      expect(await source.getAudiences('c-10')).toMatchObject({ course_id: 'c-10', restriction: 'course', unresolved_restriction: false,
+        eligible: [{ canvas_user_id: 101, enrollment_state: 'active', section_ids: ['20'], group_ids: [] }] });
+      expect(await source.fetchOccurrences(new Date('2025-12-31T00:00:00Z'), new Date('2026-01-02T00:00:00Z'))).toMatchObject([
+        { occurrence_id: 'restricted', course_id: 'c-10', ends_at: null }, { occurrence_id: 'unresolved', course_id: 'c-10' },
+      ]);
+      expect(await source.getAudiences('c-10', 'restricted')).toMatchObject({ restriction: 'section', eligible: [], unresolved_restriction: false });
+      expect(await source.getAudiences('c-10', 'unresolved')).toMatchObject({ restriction: 'unresolved', eligible: [], unresolved_restriction: true });
+      const unauthorized = new PortalPushSource({ baseUrl: address, serviceToken: 'wrong-token' });
+      await expect(unauthorized.getAudiences('c-10')).rejects.toMatchObject({ message: 'canvas_api_401' });
+    } finally {
+      await app.close();
+    }
   });
 
   it('dispatches only audience members with active installations, valid sessions, and authorized devices', async () => {
