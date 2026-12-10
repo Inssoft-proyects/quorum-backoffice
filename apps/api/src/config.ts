@@ -38,11 +38,20 @@ const ConfigSchema = z.object({
   // installation is registered and no notice is sent.
   FCM_PROJECT_ID: z.string().trim().min(1).optional(),
   FCM_ENVIRONMENT: z.string().trim().min(1).optional(),
+  FCM_OAUTH_URL: z.string().url().default('https://oauth2.googleapis.com'),
+  FCM_SEND_URL: z.string().url().default('https://fcm.googleapis.com'),
   PUSH_SCHEDULER_ENABLED: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
   PUSH_SCHEDULER_POLL_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
   PUSH_SCHEDULER_LOOKAHEAD_DAYS: z.coerce.number().int().positive().default(31),
   PUSH_SCHEDULER_RECONCILE_PAST_DAYS: z.coerce.number().int().nonnegative().default(1),
   PUSH_SCHEDULER_RECONCILE_FUTURE_DAYS: z.coerce.number().int().positive().default(31),
+  // Maximum number of FCM sends in flight at the same time per notice.
+  // The peak scenario is one or more concurrent classes of 12,500 students
+  // each, so a small pool turns a single class into hundreds of sequential
+  // rounds; with the measured ~40-60 ms per FCM call, 128 keeps one class
+  // within a few seconds. FCM accepts multiplexed HTTP/2 connections, so
+  // this is bounded by quota, not by the pool itself.
+  PUSH_SENDER_CONCURRENCY: z.coerce.number().int().min(1).max(1024).default(128),
 
   AUTH_COOKIE_NAME: z.string().default('sid'),
   AUTH_COOKIE_SECURE: z.coerce.boolean().default(true),

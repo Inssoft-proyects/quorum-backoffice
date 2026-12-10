@@ -16,6 +16,7 @@ const INSTALLATION_ID = '12345678901234567890123456789012';
 const INSTALLATION_ID_OTHER = 'abcdefghijklmnopqrstuvABCDEFGHIJ';
 const SESSION_A = 'push_integration_session_A';
 const SESSION_B = 'push_integration_session_B';
+const SESSION_C = 'push_integration_session_C';
 const PROJECT_ID = 'push-integration-project';
 
 if (ENABLED && new URL(DATABASE_URL!).pathname !== '/quorum_backoffice_push_test') {
@@ -83,7 +84,8 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
     await pool.query('DELETE FROM students_cache');
     await pool.query(
       `INSERT INTO students_cache (canvas_user_id, full_name, email, is_active)
-       VALUES (777001, 'Push Test Student', 'push-test@example.invalid', TRUE)`,
+       VALUES (777001, 'Push Test Student', 'push-test@example.invalid', TRUE),
+              (777002, 'Other Push Student', 'other-push-test@example.invalid', TRUE)`,
     );
     const device = await pool.query<{ id: number }>(
       `INSERT INTO dispositivos (serial_number, status, created_by)
@@ -94,8 +96,9 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
       `INSERT INTO sessions (id, user_id, kind, canvas_user_id, device_id, expires_at)
        VALUES ($1, NULL, 'student', 777001, $3, now() + interval '1 hour'),
               ($2, NULL, 'student', 777001, $3, now() + interval '1 hour'),
+              ($4, NULL, 'student', 777002, $3, now() + interval '1 hour'),
               ('legacy_push_session_without_device', NULL, 'student', 777001, NULL, now() + interval '1 hour')`,
-      [SESSION_A, SESSION_B, deviceId],
+      [SESSION_A, SESSION_B, deviceId, SESSION_C],
     );
   });
 
@@ -139,19 +142,32 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
     expect((await pool.query('SELECT * FROM push_installations')).rowCount).toBe(0);
   });
 
-  it('keeps token ownership unique project-wide across environments and reports a different installation owner', async () => {
-    expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-shared'))).statusCode).toBe(204);
-    expect((await http(qaApp, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-shared'))).statusCode).toBe(204);
-    expect((await pool.query('SELECT * FROM push_installations')).rowCount).toBe(1);
-    const conflict = await http(qaApp, 'PUT', INSTALLATION_ID_OTHER, SESSION_B, putBody('dummy-fcm-shared'));
-    expect(conflict.statusCode).toBe(409);
-    expect((await http(qaApp, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-rotated'))).statusCode).toBe(204);
-    const rows = await pool.query<{ installation_id: string; environment: string; fcm_token: string }>(
-      'SELECT installation_id, environment, fcm_token FROM push_installations',
+  it('moves a same-student token to a new installation and leaves exactly one active link', async () => {
+    expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-reinstall'))).statusCode).toBe(204);
+    expect((await http(app, 'PUT', INSTALLATION_ID_OTHER, SESSION_B, putBody('dummy-fcm-reinstall'))).statusCode).toBe(204);
+    const rows = await pool.query<{ installation_id: string; canvas_user_id: number; fcm_token: string }>(
+      'SELECT installation_id, canvas_user_id, fcm_token FROM push_installations WHERE fcm_token = $1', ['dummy-fcm-reinstall'],
     );
-    expect(rows.rows).toEqual([{ installation_id: INSTALLATION_ID, environment: 'qa', fcm_token: 'dummy-fcm-rotated' }]);
-    expect((await http(qaApp, 'PUT', INSTALLATION_ID_OTHER, SESSION_B, putBody('dummy-fcm-rotated'))).statusCode).toBe(409);
-    expect((await pool.query('SELECT * FROM push_installations')).rowCount).toBe(1);
+    expect(rows.rows).toEqual([{ installation_id: INSTALLATION_ID_OTHER, canvas_user_id: '777001', fcm_token: 'dummy-fcm-reinstall' }]);
+    expect((await pool.query('SELECT * FROM push_installations WHERE installation_id = $1', [INSTALLATION_ID])).rowCount).toBe(0);
+  });
+
+  it('keeps token ownership unique project-wide and rejects a different student without mutating the owner row', async () => {
+    expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-shared'))).statusCode).toBe(204);
+    const before = await pool.query('SELECT * FROM push_installations');
+    const conflict = await http(qaApp, 'PUT', INSTALLATION_ID_OTHER, SESSION_C, putBody('dummy-fcm-shared'));
+    expect(conflict.statusCode).toBe(409);
+    expect(await pool.query('SELECT * FROM push_installations')).toEqual(before);
+  });
+
+  it('rejects another student presenting an installation id owned by somebody else with a different token', async () => {
+    expect((await http(app, 'PUT', INSTALLATION_ID, SESSION_A, putBody('dummy-fcm-owner'))).statusCode).toBe(204);
+    const before = await pool.query('SELECT * FROM push_installations ORDER BY installation_id');
+    // A different student, a different token, but the installation id that belongs to
+    // the first student: this must be a domain conflict, never a unique violation.
+    const conflict = await http(qaApp, 'PUT', INSTALLATION_ID, SESSION_C, putBody('dummy-fcm-intruder'));
+    expect(conflict.statusCode).toBe(409);
+    expect(await pool.query('SELECT * FROM push_installations ORDER BY installation_id')).toEqual(before);
   });
 
   it('serializes concurrent PUTs and rechecks device revocation under transaction locks', async () => {

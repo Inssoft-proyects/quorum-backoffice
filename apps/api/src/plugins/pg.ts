@@ -50,7 +50,10 @@ async function plugin(app: FastifyInstance): Promise<void> {
 
   // Best-effort startup ping; failure does NOT throw.
   try {
-    const probe = await pool.query<{ now: number }>('SELECT now()::int AS now');
+    // `now()` is a timestamptz and PostgreSQL cannot cast it to int, so the epoch
+    // seconds are extracted explicitly. The previous `now()::int` failed on every
+    // boot, which hid the real connection state behind a cast error.
+    const probe = await pool.query<{ now: number }>('SELECT extract(epoch FROM now())::int AS now');
     app.log.info({ now: probe.rows[0]?.now }, 'pg_connected');
   } catch (err) {
     app.log.warn(

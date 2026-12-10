@@ -361,7 +361,7 @@ Cerrados en Polish WU v6 (**14 commits** en `feature/security-auth-otp` @ `7fe86
 - **canvasUserId**: marbetes se asignan por matrícula Canvas (no por PK interno). Lookup en `students_cache` con 422 si no existe o inactivo.
 - **Cookies**: `AUTH_COOKIE_NAME=__Host-sid` en prod (Secure + Path=/); tokens son 32B base64url aleatorios
 - **Server-side cookie forwarding**: TODAS las pages autenticadas DEBEN usar `await getAuthCookieHeader()` de `@/lib/server-session` para llamadas API (verificado en `app/(authed)/{marbetes,dispositivos,audit}/page.tsx`)
-- **Next.js build env**: `NEXT_PUBLIC_API_URL=https://quorum.asistentepro.mx/backoffice` debe estar seteado en build time (se inlinea en el bundle)
+- **Next.js build env**: behind the canonical BackOffice host, leave `NEXT_PUBLIC_API_URL` unset for same-origin API calls; if an absolute origin is required, use `https://backoffice.inecuni.com`.
 - **Tailwind 4 + Turbopack**: requiere `@source` directives explícitas en `globals.css` para detectar utilities (verificado en commit `802066b`)
 - **Review budget**: ≤400 líneas por WU
 - **RDD aplicado**: 10 recepciones exitosas, todas tier `low` / non-executable doc-only. Para feat commits: lenses R1-R4.
@@ -385,7 +385,7 @@ Bloqueado por config:
 - **Worker timeout**: los workers pueden colgarse en bash por 30+ min. Si pasa, verificar `git status` y terminar manualmente.
 - **Tests verification**: siempre re-correr tests/typecheck/lint localmente después de una delegación (los workers reportan success pero vale confirmar).
 - **PR**: `gh pr create --base master --head feature/wu0-bootstrap` (master es el default branch de este repo, no main).
-- **Deploy staging**: `cp /planQuorum/.../apps/web/components/inventory/* /opt/quorum-backoffice/apps/web/components/inventory/` después `cd /opt/quorum-backoffice/apps/web && sudo -E env NEXT_PUBLIC_API_URL=https://quorum.asistentepro.mx/backoffice npm run build` después `kubectl delete pod -n quorum-backoffice <web-pod> --force --grace-period=0`. Esperar ~25s y validar con curl.
+- **Deploy staging**: follow the current k3s release procedure in `RUNBOOK.md`; the canonical web origin is `https://backoffice.inecuni.com` and `NEXT_PUBLIC_API_URL` should remain unset for same-origin requests.
 - **Sesión Pi**: tiene acceso SSH al cluster k3s pero NO al VPS de prod. Deploy a prod es manual.
 
 ## Bitácora viva
@@ -417,7 +417,7 @@ Continuá el trabajo del Quorum Backoffice. Contexto:
 - Repo: /planQuorum/dev/quorum-backoffice (git)
 - Branch: feature/wu0-bootstrap (HEAD 1082bb1, pusheado)
 - PR abierto: https://github.com/Inssoft-proyects/quorum-backoffice/pull/1
-- Staging: https://quorum.asistentepro.mx/backoffice/ (k3s cluster, deploy manual vía sync a /opt/quorum-backoffice + kubectl delete pod)
+- Staging: https://backoffice.inecuni.com (k3s cluster; deploy per the current procedure in `RUNBOOK.md`).
 - Documentación viva:
   - HANDOFF.md (este archivo) — punto de entrada
   - odd/tasks/quorum-backoffice-mvp.md §12 — bitácora 13 WUs originales

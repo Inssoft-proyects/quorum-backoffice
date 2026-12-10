@@ -19,8 +19,8 @@ probados de punta a punta contra el entorno real (sin mocks).
 
   | Servicio | URL local (port-forward) | URL pública |
   |---|---|---|
-  | API Backoffice | `http://127.0.0.1:4100` | `https://backoffice.quorum.asistentepro.mx` |
-  | Servicio OTP | `http://127.0.0.1:4200` | `https://otp.quorum.asistentepro.mx` |
+  | API Backoffice | `http://127.0.0.1:4100` | `https://backoffice.inecuni.com` |
+  | Servicio OTP | `http://127.0.0.1:4200` | `https://otp.inecuni.com` |
   | Proxy Jitsi (videoconferencia) | — | `https://quorum.inecuni.com` |
 
 - **Herramientas** instaladas (los scripts las verifican): `curl`, `openssl`,

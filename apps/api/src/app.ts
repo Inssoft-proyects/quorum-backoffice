@@ -188,6 +188,7 @@ export async function buildApp(overrides?: {
   const pushInstallations = new PgPushInstallationsRepo(app.pg as never);
   const pushSink = createPushDispatchService({
     deliveries: new PgPushDeliveriesRepo(app.pg as never),
+    concurrency: config.PUSH_SENDER_CONCURRENCY,
     revalidate: async (notice: PushNotice, recipient: PushRecipient): Promise<boolean> => {
       const current = await app.pg.query<{ valid: boolean }>(
         `SELECT EXISTS (

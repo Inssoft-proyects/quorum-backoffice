@@ -31,7 +31,7 @@ Required env:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SYNTHETIC_STUDENT_COUNT` | `1000` | Positive integer. |
-| `CANVAS_BASE_URL` | `https://lms.quorum.asistentepro.mx` | No trailing slash. |
+| `CANVAS_BASE_URL` | `https://lms.inecuni.com` | No trailing slash. |
 | `SYNTHETIC_CANVAS_ACCOUNT_ID` | `2` | Root account id (tenant's "Default Account"). Verified against the live instance: account id 1 does not exist for the production token, and `GET /api/v1/accounts/2` returns `parent_account_id: null`. |
 | `CANVAS_ADMIN_TOKEN` | _REQUIRED_ | Bearer token (env-only). |
 | `SYNTHETIC_SEED` | `quorum-synthetic-v1` | Same seed → same matriculas. |

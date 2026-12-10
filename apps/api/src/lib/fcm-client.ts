@@ -16,10 +16,27 @@ export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
   return 'configuration';
 }
 export interface FcmSendInput { projectId: string; token: string; message: PushMessage }
+export interface FcmEndpointOptions {
+  oauthUrl?: string;
+  sendUrl?: string;
+}
+
+const GOOGLE_OAUTH_URL = 'https://oauth2.googleapis.com';
+const GOOGLE_SEND_URL = 'https://fcm.googleapis.com';
+
 export class FcmClient {
   private static readonly accessTokens = new Map<string, { value: string; expiresAt: number }>();
   private static readonly tokenExchanges = new Map<string, Promise<string>>();
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env, private readonly fetcher: typeof fetch = fetch) {}
+  private readonly oauthUrl: string;
+  private readonly sendUrl: string;
+  constructor(
+    private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly fetcher: typeof fetch = fetch,
+    endpoints: FcmEndpointOptions = {},
+  ) {
+    this.oauthUrl = (endpoints.oauthUrl ?? this.env.FCM_OAUTH_URL ?? GOOGLE_OAUTH_URL).replace(/\/+$/, '');
+    this.sendUrl = (endpoints.sendUrl ?? this.env.FCM_SEND_URL ?? GOOGLE_SEND_URL).replace(/\/+$/, '');
+  }
   async send(input: FcmSendInput): Promise<void> {
     const raw = this.env.FCM_SERVICE_ACCOUNT_JSON;
     if (!raw) throw Object.assign(new Error('FCM credentials are not configured (set FCM_SERVICE_ACCOUNT_JSON).'), { kind: 'configuration' as const });
@@ -37,11 +54,11 @@ export class FcmClient {
         exchange = (async () => {
           const now = Math.floor(Date.now() / 1000);
           const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
-          const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+          const unsigned = `${enc({ alg: 'RS256', typ: 'JWT' })}.${enc({ iss: account.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging', aud: `${this.oauthUrl}/token`, iat: now, exp: now + 3600 })}`;
           let assertion: string;
           try { assertion = `${unsigned}.${createSign('RSA-SHA256').update(unsigned).sign(account.private_key!, 'base64url')}`; } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
           try {
-            const auth = await this.fetcher('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
+            const auth = await this.fetcher(`${this.oauthUrl}/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }) });
             if (!auth.ok) throw new Error('auth');
             const response = await auth.json() as { access_token?: string; expires_in?: number };
             if (!response.access_token) throw new Error('auth');
@@ -57,7 +74,7 @@ export class FcmClient {
       try { accessToken = await exchange; } finally { FcmClient.tokenExchanges.delete(cacheKey); }
     }
     try {
-      const response = await this.fetcher(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(input.projectId)}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: input.token, ...input.message } }) });
+      const response = await this.fetcher(`${this.sendUrl}/v1/projects/${encodeURIComponent(input.projectId)}/messages:send`, { method: 'POST', headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' }, body: JSON.stringify({ message: { token: input.token, ...input.message } }) });
       if (!response.ok) { const body = await response.json().catch(() => ({})); throw Object.assign(new Error(`FCM request failed (${response.status}).`), { kind: classifyFcmFailure(response.status, body) }); }
     } catch (error) {
       if ((error as { kind?: string }).kind) throw error;

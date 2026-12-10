@@ -46,6 +46,10 @@ class FakePool {
       const row = this.bindings.find((binding) => binding.project_id === values[0] && binding.fcm_token === values[1]);
       return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
     }
+    if (sql.includes('FROM push_installations') && sql.includes('installation_id = $2') && !sql.includes('fcm_token')) {
+      const row = this.bindings.find((binding) => binding.project_id === values[0] && binding.installation_id === values[1]);
+      return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+    }
     if (sql.includes('DELETE FROM push_installations') && sql.includes('session_id = $4')) {
       const [installationId, project, environment, sessionId] = values as string[];
       const before = this.bindings.length;
@@ -53,9 +57,9 @@ class FakePool {
       return { rows: [], rowCount: before - this.bindings.length };
     }
     if (sql.includes('DELETE FROM push_installations')) {
-      const [project, installationId, fcmToken] = values as string[];
+      const [project, installationId, fcmToken, canvasUserId] = values as [string, string, string, number];
       const before = this.bindings.length;
-      this.bindings = this.bindings.filter((row) => !(row.project_id === project && (row.installation_id === installationId || row.fcm_token === fcmToken)));
+      this.bindings = this.bindings.filter((row) => !(row.project_id === project && row.canvas_user_id === canvasUserId && (row.installation_id === installationId || row.fcm_token === fcmToken)));
       return { rows: [], rowCount: before - this.bindings.length };
     }
     if (sql.includes('INSERT INTO push_installations')) {
@@ -95,12 +99,15 @@ async function createHarness(options: { configured?: boolean; environment?: stri
   await registerPushInstallationRoutes(app);
   const request = (
     method: 'PUT' | 'DELETE', id = ID, token?: string, payload?: unknown,
-  ): Promise<{ statusCode: number }> => app.inject({
+  ): Promise<{ statusCode: number; body: { code?: string; message?: string } }> => app.inject({
     method,
     url: `/api/v1/push/installations/${id}`,
     headers: token ? { cookie: `${MFA_SESSION_COOKIE_NAME}=${token}` } : {},
     ...(payload === undefined ? {} : { payload }),
-  } as never) as unknown as Promise<{ statusCode: number }>;
+  } as never).then((response) => ({
+    statusCode: response.statusCode,
+    body: (response.payload ? response.json() : {}) as { code?: string; message?: string },
+  }));
   return { app, pool, request };
 }
 
@@ -186,25 +193,69 @@ describe('push installation HTTP routes', () => {
     }
   });
 
-  it('enforces one token binding per project across environment changes and rejects a different installation owner', async () => {
+  it('allows same-student reinstall but rejects another student without mutating the token owner', async () => {
     const { app, pool, request } = await createHarness();
     try {
       expect((await request('PUT', ID, TOKEN_A, installPayload())).statusCode).toBe(204);
+      expect((await request('PUT', ID, TOKEN_A, installPayload())).statusCode).toBe(204);
+      expect(pool.bindings).toHaveLength(1);
+      expect((await request('PUT', ID_OTHER, TOKEN_B, installPayload())).statusCode).toBe(204);
+      expect(pool.bindings).toHaveLength(1);
+      expect(pool.bindings[0]).toMatchObject({ installation_id: ID_OTHER, canvas_user_id: 41 });
+
       const qa = await createHarness({ environment: 'qa', pool });
       try {
-        const ownershipConflict = await qa.request('PUT', ID_OTHER, TOKEN_B, installPayload());
-        expect(ownershipConflict.statusCode).toBe(409);
-        expect(pool.bindings).toHaveLength(1);
-        expect(pool.bindings[0]?.environment).toBe('test');
-        expect((await qa.request('PUT', ID, TOKEN_A, installPayload('dummy-fcm-qa-rotation'))).statusCode).toBe(204);
-        expect(pool.bindings).toHaveLength(1);
-        expect(pool.bindings[0]).toMatchObject({ environment: 'qa', fcm_token: 'dummy-fcm-qa-rotation' });
-        const conflict = await qa.request('PUT', ID_OTHER, TOKEN_B, installPayload('dummy-fcm-qa-rotation'));
+        qa.pool.sessions.set(TOKEN_B, { ...qa.pool.sessions.get(TOKEN_B)!, canvas_user_id: 99 });
+        const ownerBefore = { ...pool.bindings[0]! };
+        const conflict = await qa.request('PUT', ID, TOKEN_B, installPayload());
         expect(conflict.statusCode).toBe(409);
-        expect(pool.bindings).toHaveLength(1);
-        expect(pool.bindings[0]).toMatchObject({ installation_id: ID, session_id: TOKEN_A });
+        expect(pool.bindings).toEqual([ownerBefore]);
       } finally {
         await qa.app.close();
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('maps a concurrent unique violation to a domain conflict instead of a generic failure', async () => {
+    const { app, pool, request } = await createHarness();
+    try {
+      expect((await request('PUT', ID, TOKEN_A, installPayload())).statusCode).toBe(204);
+      const original = pool.query.bind(pool);
+      pool.query = (async (sql: string, values?: unknown[]) => {
+        if (sql.includes('INSERT INTO push_installations')) {
+          const error = Object.assign(new Error('duplicate key value violates unique constraint "push_installations_pkey"'), { code: '23505' });
+          throw error;
+        }
+        return original(sql, values);
+      }) as typeof pool.query;
+      const conflict = await request('PUT', ID_OTHER, TOKEN_A, installPayload());
+      expect(conflict.statusCode).toBe(409);
+      expect(conflict.body.code).toBe('conflict');
+      // The fake pool does not model transactional rollback, so only the domain
+      // mapping is asserted here: the unique violation must never reach the client
+      // as a generic failure.
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects another student presenting this installation id with a different token', async () => {
+    const { app, pool, request } = await createHarness();
+    try {
+      expect((await request('PUT', ID, TOKEN_A, installPayload())).statusCode).toBe(204);
+      const ownerBefore = { ...pool.bindings[0]! };
+
+      const other = await createHarness({ environment: 'qa', pool });
+      try {
+        other.pool.sessions.set(TOKEN_B, { ...other.pool.sessions.get(TOKEN_B)!, canvas_user_id: 99 });
+        const conflict = await other.request('PUT', ID, TOKEN_B, installPayload(INSTALL_TOKEN_B));
+        expect(conflict.statusCode).toBe(409);
+        // The other student's link must be untouched, not deleted by the failed attempt.
+        expect(pool.bindings).toEqual([ownerBefore]);
+      } finally {
+        await other.app.close();
       }
     } finally {
       await app.close();

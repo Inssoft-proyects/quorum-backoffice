@@ -35,7 +35,7 @@ export class PgPushInstallationsRepo {
 
   async findStudentSession(id: string): Promise<PushSession | null> {
     const result = await this.pool.query<PushSession>(
-      `SELECT s.id, s.canvas_user_id, s.device_id, s.expires_at,
+      `SELECT s.id, s.canvas_user_id::int, s.device_id, s.expires_at,
               (d.id IS NOT NULL AND d.status = 'active' AND d.revoked_at IS NULL) AS device_authorized
          FROM sessions s
          LEFT JOIN dispositivos d ON d.id = s.device_id
@@ -74,7 +74,7 @@ export class PgPushInstallationsRepo {
       // Lock the session, then its device, while checking current authorization.
       // A concurrent revocation/deletion must wait until this transaction commits.
       const sessionResult = await client.query<PushSession>(
-        `SELECT s.id, s.canvas_user_id, s.device_id, s.expires_at
+        `SELECT s.id, s.canvas_user_id::int, s.device_id, s.expires_at
            FROM sessions s
           WHERE s.id = $1 AND s.kind = 'student' AND s.expires_at > now()
           FOR UPDATE OF s`,
@@ -104,20 +104,38 @@ export class PgPushInstallationsRepo {
         throw AppError.unauthorized('no active MFA session');
       }
 
-      const ownerResult = await client.query<{ installation_id: string }>(
-        `SELECT installation_id FROM push_installations
+      const ownerResult = await client.query<{ installation_id: string; canvas_user_id: number }>(
+        `SELECT installation_id, canvas_user_id::int FROM push_installations
           WHERE project_id = $1 AND fcm_token = $2`,
         [args.projectId, args.token],
       );
       const owner = ownerResult.rows[0];
-      if (owner && owner.installation_id !== args.installationId) {
-        throw AppError.conflict('FCM token is already linked to another installation');
+      // The owner is compared by student, not by installation: a reinstall gives the
+      // student a new installation id for the same token and must be able to claim it
+      // again, while a token held by somebody else is never taken over.
+      if (owner && owner.canvas_user_id !== session.canvas_user_id) {
+        throw AppError.conflict('FCM token is already linked to another student');
+      }
+
+      // The installation id is the primary key of the link, so it must be free for this
+      // student as well. Without this check a student presenting somebody else's
+      // installation id with a different token would reach the insert and fail with a
+      // raw unique violation instead of a domain error.
+      const installationOwner = await client.query<{ canvas_user_id: number }>(
+        `SELECT canvas_user_id::int FROM push_installations
+          WHERE project_id = $1 AND installation_id = $2`,
+        [args.projectId, args.installationId],
+      );
+      const held = installationOwner.rows[0];
+      if (held && held.canvas_user_id !== session.canvas_user_id) {
+        throw AppError.conflict('installation id is already linked to another student');
       }
 
       await client.query(
         `DELETE FROM push_installations
-          WHERE project_id = $1 AND (installation_id = $2 OR fcm_token = $3)`,
-        [args.projectId, args.installationId, args.token],
+          WHERE project_id = $1 AND canvas_user_id = $4
+            AND (installation_id = $2 OR fcm_token = $3)`,
+        [args.projectId, args.installationId, args.token, session.canvas_user_id],
       );
       await client.query(
         `INSERT INTO push_installations
@@ -130,6 +148,12 @@ export class PgPushInstallationsRepo {
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
+      // A concurrent writer can win the race between the ownership checks and the
+      // insert. The unique violation is a domain conflict, not an internal fault, so
+      // it must not surface as a generic 500.
+      if ((error as { code?: string }).code === '23505') {
+        throw AppError.conflict('push installation is already linked');
+      }
       throw error;
     } finally {
       if (ownsClient) (client as pg.PoolClient).release();

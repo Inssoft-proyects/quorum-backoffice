@@ -12,8 +12,8 @@ verdad, y qué URLs públicas los sirven.
 | **Cursos**                      | `https://backoffice.inecuni.com/cursos/`            | `https://backoffice.inecuni.com/cursos/openapi.yaml`            | `cursos.openapi.yaml`                     | `/opt/quorum-backoffice/docs/cursos/`            |
 | **Device enrollment**           | `https://backoffice.inecuni.com/device-enrollment/` | `https://backoffice.inecuni.com/device-enrollment/openapi.yaml` | `device-enrollments.openapi.yaml`         | `/opt/quorum-backoffice/docs/device-enrollment/` |
 
-> **Alias legacy:** `backoffice.quorum.asistentepro.mx/*` redirige (301) a
-> `backoffice.inecuni.com/*` (rebranding). Ambas formas llegan al mismo contenido.
+> **Host canónico:** los specs públicos se sirven en `backoffice.inecuni.com`.
+> La verificación en vivo actual responde 302 sin redirigir a un host legacy.
 
 ### `get-subject` en el swagger de MFA
 
@@ -45,17 +45,15 @@ Los specs estáticos se sirven por nginx desde `/opt/quorum-backoffice/docs/`:
 - MFA → `/opt/quorum-backoffice/docs/mfa/{index.html,openapi.yaml}`
 - Cursos → `/opt/quorum-backoffice/docs/cursos/{index.html,openapi.yaml}`
 
-Mapping nginx (vhost `backend.quorum.asistentepro.mx.conf` y vhost backoffice operator-side):
+Mapping nginx (vhost de API y vhost backoffice operator-side; filenames nginx legacy conservados por ahora):
 
 ```
 location /mfa/      { root /opt/quorum-backoffice/docs; index index.html; }
 location /cursos/   { root /opt/quorum-backoffice/docs; index index.html; }
 ```
 
-> **Host canónico pendiente:** el vhost `backend.quorum.asistentepro.mx` está
-> activo en el host, pero el registro DNS (CNAME → backoffice) **aún no
-> resuelve**. Mientras tanto, los mismos docs se sirven en el subdominio
-> `backoffice` (hoy rebrandeado a `inecuni.com`).
+> **Host canónico:** el API y los documentos estáticos se sirven en
+> `backoffice.inecuni.com`; no se requiere un host `backend.*` aparte.
 
 ## Spec generado (`@fastify/swagger` + `@fastify/swagger-ui`)
 
@@ -98,7 +96,6 @@ equipo móvil/terceros se usan los specs estáticos de la tabla de arriba, no `/
 
 ## Pendientes
 
-- Resolver el DNS del host canónico `backend.quorum.asistentepro.mx` (CNAME).
-- Decidir si `backend.*` pasa a ser el host canónico del API (`/api/`).
+- Evaluar por separado si conviene publicar el API bajo un host `backend.*`; el host vigente es `backoffice.inecuni.com`.
 - Retirar el spec a mano una vez que el generado (`mfa.openapi.generated.yaml`)
   se acepte como fuente única (issue separada).

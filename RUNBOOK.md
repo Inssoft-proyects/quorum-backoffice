@@ -4,7 +4,7 @@
 >
 > **Auth state — NOT the design below.** The auth flow, `SMTP_*`/`LOGIN_OTP_*` env vars, `POST /api/v1/auth/login/request` + `POST /api/v1/auth/login`, and the OTP delivery section describe the historical Polish WU v6 email + 2-step OTP design, merged into the current `master` baseline `f2594836`. The current working tree has an **uncommitted, undeployed** username + pre-issued OTP draft — see `odd/tasks/backoffice-username-otp.md`. It accepts `{username, otp}` and uses the `OtpClient` HMAC contract; `../quorum-otp/` is read-only; `0011_backoffice_username.sql` is untracked and **not recorded as applied**. The live production version and schema were not queried.
 >
-> **CORS / subdomain fix — separate scope.** `infra/nginx/backoffice.quorum.asistentepro.mx.conf` (untracked) and the prior task log `odd/tasks/backoffice-cors-same-origin.md` describe a `https://backoffice.quorum.asistentepro.mx` vhost with `/api/` proxy and a previously validated same-origin preflight. **The current audit did not re-verify production**; treat the prior task log as **previously reported/validated, not re-verified now**. The "Production deployment with nginx" section below still describes the older `quorum.asistentepro.mx` vhost pattern.
+> **CORS / subdomain fix — separate historical scope.** `infra/nginx/backoffice.quorum.asistentepro.mx.conf` and `odd/tasks/backoffice-cors-same-origin.md` retain legacy filenames and prior task history. The current canonical BackOffice host is `backoffice.inecuni.com`; the historical task’s production checks were not repeated in this audit.
 >
 > **Open code review issue (not fixed in this audit).** The auth flow's `user_unmapped` branch is unreachable in practice — `PgUserRepo.findByUsername` filters `NULL` usernames, so NULL-mapped accounts receive `invalid_credentials` and the audit records `unknown_user`. Plan for that mapping gap if this local auth draft is continued.
 >
@@ -417,8 +417,7 @@ that is the existing behaviour of the MFA and Cursos surfaces too, not a regress
 > `NODE_ENV != test`. That is the only endpoint covering all 53 operations at once; the static specs
 > are per surface.
 >
-> The `backoffice.quorum.asistentepro.mx` alias did not resolve from the development host while this
-> table was verified, so the documented 301 redirect is unconfirmed.
+> **Historical verification note:** the legacy alias did not resolve from the development host when this earlier table was checked. Current live verification confirms `backoffice.inecuni.com` answers 302 without redirecting to a legacy host.
 
 ### Device assignment (admin + OTP)
 
@@ -728,11 +727,9 @@ appropriate ESLint invocation (likely `eslint .` with a flat
 `eslint.config.js` at the web root, plus the `eslint-config-next`
 package for Next.js-aware rules).
 
-## Production deployment with nginx
+## Historical VPS deployment with nginx (retired; current production uses k3s)
 
-For VPS deployment with auto-TLS via Let's Encrypt, use the vhost in
-`infra/nginx/quorum.asistentepro.mx.conf` and the operational guide in
-`infra/nginx/README.md`. The README walks through:
+The following legacy VPS recipe is retained for historical reference only. Do not use it for current production; follow the k3s release procedure above. Its vhost file remains under a legacy filename in `infra/nginx/`, with the operational guide in `infra/nginx/README.md`. The historical README walks through:
 
 1. Install nginx + certbot (`apt install nginx certbot python3-certbot-nginx`).
 2. Build the app (`npm install && npm run build --workspaces --if-present`).
@@ -768,8 +765,8 @@ For VPS deployment with auto-TLS via Let's Encrypt, use the vhost in
 
 3. Drop env files into `/etc/quorum-backoffice/` (api.env + web.env).
 4. Enable the systemd units (templates in `infra/nginx/README.md` §5).
-5. Symlink `infra/nginx/quorum.asistentepro.mx.conf` into `/etc/nginx/sites-enabled/`.
-6. Run `certbot --nginx -d quorum.asistentepro.mx` — TLS auto-provisioned.
+5. Symlink the retained legacy-named vhost file into `/etc/nginx/sites-enabled/`.
+6. Provision TLS for the canonical `quorum.inecuni.com` host.
 7. `systemctl reload nginx` — done.
 
 The vhost:
@@ -785,18 +782,11 @@ The vhost:
 
 For production HTTPS mode in the api:
 
-- `ALLOWED_ORIGIN=https://quorum.asistentepro.mx` — single-origin CORS allow.
+- `ALLOWED_ORIGIN=https://backoffice.inecuni.com` — single-origin CORS allow.
 - `AUTH_COOKIE_SECURE=true` — cookies only over HTTPS.
 - `AUTH_COOKIE_NAME=__Host-sid` — cookie hardening (requires Secure + Path=/).
 - `SESSION_SECRET` — generate fresh with `openssl rand -hex 32`.
 
-The Quorum Backoffice is mounted at `/backoffice/` under the domain
-because the root (`/`) hosts Jitsi. The Next.js app uses
-`basePath: '/backoffice'` (in `apps/web/next.config.ts`) to auto-prefix
-all internal links. Nginx uses `rewrite` directives to strip the
-prefix when forwarding to the backend services, so the api continues
-to serve at `/api/v1/...` internally and the web serves at `/...`
-internally — the `/backoffice/` prefix exists only at the public
-edge.
+The Quorum Backoffice now uses the dedicated `backoffice.inecuni.com` host. The Next.js app uses `basePath: '/backoffice'` (in `apps/web/next.config.ts`) to auto-prefix internal links. Nginx routes API and web traffic to their respective upstreams.
 
 See `infra/nginx/README.md` for the full operational guide.

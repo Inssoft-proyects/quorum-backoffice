@@ -8,7 +8,7 @@ import { MfaForm } from './mfa-form';
  * The federated Canvas/Jitsi access flow sends the student here
  * when no MFA session is present:
  *
- *   GET https://backoffice.quorum.asistentepro.mx/backoffice/mfa?next=<encoded>
+ *   GET https://backoffice.inecuni.com/backoffice/mfa?next=<encoded>
  *
  * This server component reads `searchParams.next` and forwards the
  * value to the client `MfaForm`. After a successful

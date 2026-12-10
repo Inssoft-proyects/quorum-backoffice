@@ -6,7 +6,7 @@
  *     so the document can be served from any vhost without
  *     re-generation.
  *   - `@fastify/swagger-ui` at the stable path `/docs` so the
- *     existing `backend.quorum.asistentepro.mx/mfa/` static
+ *     existing `backoffice.inecuni.com/mfa/` static
  *     deployment can be retired in favor of the live UI.
  *   - A small set of shared envelope components (ErrorEnvelope,
  *     DenyEnvelope) that the MFA routes inline in their response
