@@ -11,10 +11,10 @@ export class PushInstallationsService {
   async authorize(sessionId: string): Promise<PushSession> {
     const session = await this.repo.findStudentSession(sessionId);
     if (!session || session.expires_at.getTime() <= Date.now()) {
-      throw AppError.unauthorized('no active MFA session');
+      throw AppError.unauthorized('La sesión no es válida o caducó.');
     }
     if (!session.device_id || !session.device_authorized) {
-      throw AppError.forbidden('MFA session is not authorized for push');
+      throw AppError.forbidden('El dispositivo no está autorizado.');
     }
     return session;
   }

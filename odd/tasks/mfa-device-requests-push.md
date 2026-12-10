@@ -259,3 +259,23 @@ El requerimiento completo ("Convenciones generales", "Servicio A — Device Requ
 - **`prefectura`**: no existe hoy; se agrega al enum de roles con la única capacidad `dispositivo.solicitud.decidir`, sin alterar el orden jerárquico de las demás rutas.
 - **`occurrence_id` en `/api/v1/cursos`**: vive en `quorum-jitsi/apps/portal-api`, otro repositorio. El backoffice consume y persiste `occurrence_id`; la exposición aguas arriba queda fuera de este documento y requiere autorización separada.
 - **FCM real**: sin credenciales Firebase en el entorno, la validación E2E usa un sink falso; el envío real a FCM queda como check pendiente, no silenciado.
+
+**L4 — ejecución (2026-12-10), commits y evidencia:**
+
+| Task | Estado | Commit | Evidencia |
+|---|---|---|---|
+| T1 | hecho | `a0d4c7f`, `5ecfc53`, `6ab33af` | WIP cerrado; harness e2e de push en verde |
+| T2, T3 | hecho | `bf204b2` | DTOs + `0036_device_requests_contract.sql` |
+| T4, T5 | hecho | `53ce420`, `6cd0a38` | 11/11 integración de device requests |
+| T6, T8 | hecho | `6cd0a38`+ | 7/7 integración disposable de push; docs y OpenAPI regenerado |
+| T7 | verificado, no reescrito | — | occurrences, `push_reminder_jobs`, dedupe y scheduler in-process ya existían; el harness e2e los ejercita |
+| T9 | hecho | — | 454 unit + 247 integración (12 skip solo por base disposable no solicitada) |
+
+Decisiones de implementación tomadas durante la ejecución:
+
+- **Idempotencia en la misma dirección**: aprobar dos veces (o rechazar dos veces) responde 200 con el estado final, para cumplir S20 ("dos aprobaciones simultáneas: una gana, la otra recibe el estado final"). El `409 deny.request_already_decided` queda para la decisión en sentido contrario y para una solicitud que expiró mientras el operador la tenía abierta, con `details.status`.
+- **`trace_id` varchar(64)**: el request id de Fastify es un UUID de 36 caracteres; S19 pide 32. Se ensancha la columna para guardar el valor real de correlación en vez de truncarlo.
+- **`marbete_id` en lugar de `marbete_hash`**: el FK a `marbetes.code_hash` es la única fuente del digest; duplicarlo en `device_requests` introduciría drift ante cualquier rehash futuro.
+- **Mensaje del envelope de validación**: el handler global ahora devuelve el mensaje del primer issue (en español para este contrato) y `details[{field,error,path,message}]`, conservando `path`/`message` para no romper lectores existentes.
+- **Clave del límite de sesión en push**: se hashea el token de sesión (SHA-256) antes de usarlo como clave de Redis; nunca se escribe la credencial en una clave.
+- **Capacidad `dispositivo.solicitud.decidir`**: `prefectura` entra en la jerarquía al nivel de `auditor` (lee la cola) y obtiene la decisión solo por el mapa de capacidades, no por jerarquía.

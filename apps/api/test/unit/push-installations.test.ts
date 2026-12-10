@@ -89,9 +89,27 @@ async function createHarness(options: { configured?: boolean; environment?: stri
   pool.sessions.set(TOKEN_B, { id: TOKEN_B, canvas_user_id: 41, device_id: 7, expires_at: new Date(now + 60_000) });
   app.decorate('config', {
     FCM_PROJECT_ID: options.configured === false ? undefined : 'project-test',
-    FCM_ENVIRONMENT: options.configured === false ? undefined : (options.environment ?? 'test'),
+    FCM_ENVIRONMENT:
+      options.configured === false ? undefined : (options.environment ?? 'test'),
+    // S12: 30 requests per minute per MFA session.
+    PUSH_INSTALLATION_RATE_LIMIT_MAX: 30,
+    PUSH_INSTALLATION_RATE_LIMIT_WINDOW_SECONDS: 60,
   } as never);
   app.decorate('pg', pool as never);
+  const counters = new Map<string, number>();
+  app.decorate('redis', {
+    incr: async (key: string) => {
+      const next = (counters.get(key) ?? 0) + 1;
+      counters.set(key, next);
+      return next;
+    },
+    expire: async () => 1,
+    ttl: async () => 60,
+    del: async (key: string) => {
+      counters.delete(key);
+      return 1;
+    },
+  } as never);
   app.setErrorHandler((error, _request, reply) => {
     const err = error as { httpStatus?: number; code?: string; message?: string };
     return reply.code(err.httpStatus ?? 500).send({ code: err.code ?? 'internal', message: err.message });

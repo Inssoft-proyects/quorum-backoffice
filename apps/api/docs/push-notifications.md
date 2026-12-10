@@ -17,3 +17,19 @@ If the FCM response is lost, acceptance is uncertain. The sender persists the at
 Run `node_modules/.bin/tsx apps/api/scripts/load/push-peak-load.ts` for a small local synthetic run, or add `--peak` to simulate two concurrent classes with 12,500 students each. This exercises the real scheduler and dispatch service with an in-memory portal source, installations repository, delivery store and FCM transport; it makes no network calls. The single-line JSON output reports portal audience calls, installations queries, wall time, recipients sent and peak concurrent sends.
 
 The migration is idempotent for integration suites that reapply migrations. PostgreSQL integration tests must use a newly created isolated schema/database or a disposable PostgreSQL instance, never a shared database. Unit tests stub transport and never contact Firebase.
+
+## Installation registration contract
+
+`PUT` and `DELETE /api/v1/push/installations/{installation_id}` are the only surfaces that write `push_installations`. Both require the MFA session cookie (`__Host-mfa_sid`) and an authorized device on that session; `device_id` and `serial_number` always come from the session, never from the body.
+
+`installation_id` is 32 Base64 URL-safe characters. The `PUT` body is `{ provider: "fcm", token, platform: "android" | "ios" }`, `token` is capped at 4096 characters, and repeating the same `PUT` keeps a single active link.
+
+| Status | `code` | When |
+|---|---|---|
+| 204 | — | Link persisted (PUT) or deactivated/idempotent (DELETE) |
+| 400 | `validation_error` | Invalid `installation_id`, provider, token or platform |
+| 401 | `unauthorized` | Session absent, invalid or expired |
+| 403 | `forbidden` | Session valid but the device is not authorized |
+| 429 | `rate_limited` | More than 30 requests per minute for that session; carries `Retry-After` in seconds |
+
+Deactivation is logical (`active = false`). A late `DELETE` from an older session never revokes the newer session's link, closing a session invalidates its links, and links whose session expired or was revoked are excluded from sending even when the `DELETE` never arrives. Neither the cookie nor the FCM token is ever logged, and the per-session budget is keyed on a hash of the session token so the credential never reaches a Redis key.

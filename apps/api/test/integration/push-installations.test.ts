@@ -39,8 +39,27 @@ describeDisposable('push installation HTTP integration (disposable PostgreSQL on
     instance.decorate('config', {
       FCM_PROJECT_ID: PROJECT_ID,
       FCM_ENVIRONMENT: environment,
+      // S12: 30 requests per minute per MFA session.
+      PUSH_INSTALLATION_RATE_LIMIT_MAX: 30,
+      PUSH_INSTALLATION_RATE_LIMIT_WINDOW_SECONDS: 60,
     } as never);
     instance.decorate('pg', pool as never);
+    // The route charges a per-session budget; a counter map keeps the suite
+    // independent from a live Redis while exercising the same code path.
+    const counters = new Map<string, number>();
+    instance.decorate('redis', {
+      incr: async (key: string) => {
+        const next = (counters.get(key) ?? 0) + 1;
+        counters.set(key, next);
+        return next;
+      },
+      expire: async () => 1,
+      ttl: async () => 60,
+      del: async (key: string) => {
+        counters.delete(key);
+        return 1;
+      },
+    } as never);
     instance.setErrorHandler((error, _request, reply) => {
       const err = error as { httpStatus?: number; code?: string; message?: string };
       return reply.code(err.httpStatus ?? 500).send({ code: err.code ?? 'internal', message: err.message });
