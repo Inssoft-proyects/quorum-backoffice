@@ -1,17 +1,23 @@
 /**
  * PostgreSQL repository for the MFA device-request queue.
  *
- * The table (`device_requests`, migration 0024) is the student-initiated
- * device registration queue:
+ * The table (`device_requests`, migrations 0024 + 0036) is the
+ * student-initiated device registration queue of the approved contract
+ * (`odd/tasks/mfa-device-requests-push.md`, S7/S11/S19):
  *
- *   - one `pending` row per device serial (partial unique index), so
- *     the create path is idempotent and a decided request never blocks
- *     a fresh one;
- *   - the queue is a global FIFO ordered by `(requested_at, id)`.
+ *   - one `pending`-or-`approved` row per device serial (partial unique index),
+ *     so the create path is idempotent and a decided request never blocks a
+ *     fresh one;
+ *   - `expires_at` is stored (`requested_at + 30 days`), so a `pending` row past
+ *     its deadline reads as `expired` everywhere;
+ *   - `device_request_events` records every transition.
  *
- * Every method takes a `pg.Pool | pg.PoolClient` so the caller can run
- * the approve path inside a transaction (the device row and the request
- * decision must land together).
+ * The effective status is computed in SQL (`effectiveStatus`) so no caller can
+ * disagree about what "pending" means once the deadline passed.
+ *
+ * Every method takes a `pg.Pool | pg.PoolClient` so the caller can run the
+ * approve path inside one transaction (device row, assignment, decision and
+ * event must land together).
  *
  * Naming follows the repo convention: snake_case at the SQL boundary,
  * camelCase in the TypeScript row types.
@@ -19,6 +25,34 @@
 import type pg from 'pg';
 
 type Client = pg.Pool | pg.PoolClient;
+
+/** The status a reader sees: `pending` past its deadline is `expired`. */
+export type EffectiveDeviceRequestStatus = 'pending' | 'approved' | 'rejected' | 'expired';
+
+const EFFECTIVE_STATUS_SQL = `
+  CASE
+    WHEN dr.status = 'pending' AND dr.expires_at <= now() THEN 'expired'::device_request_status
+    ELSE dr.status
+  END`;
+
+const ROW_COLUMNS = `
+  dr.id,
+  dr.request_id,
+  dr.marbete_id,
+  dr.student_id,
+  dr.serial_number,
+  dr.brand,
+  dr.model,
+  dr.os_version,
+  dr.app_version,
+  ${EFFECTIVE_STATUS_SQL} AS status,
+  dr.requested_at,
+  dr.expires_at,
+  dr.decided_at,
+  dr.decided_by,
+  dr.reject_reason,
+  dr.reject_comment,
+  dr.device_id`;
 
 // ---------------------------------------------------------------------------
 // Row types
@@ -34,21 +68,25 @@ export interface DeviceRequestRow {
   model: string | null;
   os_version: string | null;
   app_version: string | null;
-  status: 'pending' | 'approved' | 'rejected';
+  status: EffectiveDeviceRequestStatus;
   requested_at: Date;
+  expires_at: Date;
   decided_at: Date | null;
   decided_by: string | null;
   reject_reason: string | null;
   reject_comment: string | null;
+  device_id: number | null;
 }
 
 /**
- * Administrator read model: the request row plus the public marbete
- * identifier the operator needs to recognise the student. The marbete
- * CODE is never exposed (only `public_uid`).
+ * Administrator read model: the request row plus the student whose marbete
+ * asked for the device. The marbete CODE is never exposed (only `public_uid`).
  */
 export interface DeviceRequestAdminRow extends DeviceRequestRow {
-  marbete_public_uid: string;
+  marbete_public_uid: string | null;
+  student_sis_id: string | null;
+  student_canvas_user_id: string | null;
+  student_full_name: string | null;
 }
 
 export interface DeviceRequestInsertArgs {
@@ -61,6 +99,8 @@ export interface DeviceRequestInsertArgs {
   appVersion: string | null;
   status: 'pending' | 'approved';
   decidedBy: string | null;
+  createdIp: string | null;
+  traceId: string | null;
 }
 
 export interface DeviceRequestDecisionArgs {
@@ -69,10 +109,24 @@ export interface DeviceRequestDecisionArgs {
   decidedBy: string;
   rejectReason: string | null;
   rejectComment: string | null;
+  dispositivoId: number | null;
+}
+
+export interface DeviceRequestEventArgs {
+  requestId: string;
+  fromStatus: EffectiveDeviceRequestStatus | null;
+  toStatus: EffectiveDeviceRequestStatus;
+  actorId: string | null;
+  comment: string | null;
 }
 
 export interface ListDeviceRequestsRepoFilter {
-  status: 'pending' | 'approved' | 'rejected' | undefined;
+  status?: EffectiveDeviceRequestStatus | undefined;
+  marbeteCodeHash?: string | undefined;
+  serialNumber?: string | undefined;
+  studentId?: string | undefined;
+  from?: Date | undefined;
+  to?: Date | undefined;
   limit: number;
   offset: number;
 }
@@ -85,19 +139,18 @@ export class PgDeviceRequestRepo {
   constructor(private readonly client: Client) {}
 
   /**
-   * The `pending` request for a serial, if any. The lookup is the
-   * idempotency anchor of the create path: a second POST for the same
-   * serial returns this row instead of creating a duplicate.
+   * The live `pending` request for a serial, if any. A row past its deadline is
+   * NOT returned: `expireStalePending` must turn it into `expired` first, so a
+   * new request can be created for the same serial.
    */
   async findPendingBySerial(serialNumber: string): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
-      `SELECT id, request_id, marbete_id, student_id, serial_number, brand, model,
-              os_version, app_version, status, requested_at, decided_at, decided_by,
-              reject_reason, reject_comment
-         FROM device_requests
-        WHERE serial_number = $1
-          AND status = 'pending'
-        ORDER BY requested_at ASC, id ASC
+      `SELECT ${ROW_COLUMNS}
+         FROM device_requests dr
+        WHERE dr.serial_number = $1
+          AND dr.status = 'pending'
+          AND dr.expires_at > now()
+        ORDER BY dr.requested_at ASC, dr.id ASC
         LIMIT 1`,
       [serialNumber],
     );
@@ -105,29 +158,49 @@ export class PgDeviceRequestRepo {
   }
 
   /**
+   * Turn a stale `pending` row for this serial into `expired`, in the caller's
+   * transaction. Returns the expired rows so the caller can record the event.
+   *
+   * Without this step the widened unique index (`pending` or `approved`) would
+   * keep blocking a legitimate new request forever (S11.6).
+   */
+  async expireStalePending(serialNumber: string): Promise<DeviceRequestRow[]> {
+    const r = await this.client.query<DeviceRequestRow>(
+      `UPDATE device_requests dr
+          SET status = 'expired'::device_request_status
+        WHERE dr.serial_number = $1
+          AND dr.status = 'pending'
+          AND dr.expires_at <= now()
+        RETURNING ${ROW_COLUMNS}`,
+      [serialNumber],
+    );
+    return r.rows;
+  }
+
+  /**
    * Insert a request row.
    *
-   * The `ON CONFLICT ... DO NOTHING` clause targets the PARTIAL unique
-   * index (`uq_device_requests_pending_serial`), so two concurrent
-   * creates for the same serial cannot both insert a `pending` row:
-   * the loser gets `null` back and re-reads the winner's row.
+   * The `ON CONFLICT ... DO NOTHING` clause targets the partial unique index
+   * (`uq_device_requests_undecided_serial`), so two concurrent creates for the
+   * same serial cannot both insert: the loser gets `null` back and re-reads the
+   * winner's row.
    *
-   * A row inserted with `status = 'approved'` (the "device was already
-   * authorized" short-circuit) does not participate in the partial
-   * index, so it never conflicts.
+   * `expires_at` is written from `requested_at` so the deadline never depends on
+   * the column default drifting.
    */
   async insert(args: DeviceRequestInsertArgs): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
-      `INSERT INTO device_requests
-         (marbete_id, student_id, serial_number, brand, model, os_version, app_version,
-          status, decided_at, decided_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::device_request_status,
-               CASE WHEN $8::text = 'pending' THEN NULL ELSE now() END,
-               $9)
-       ON CONFLICT (serial_number) WHERE status = 'pending' DO NOTHING
-       RETURNING id, request_id, marbete_id, student_id, serial_number, brand, model,
-                 os_version, app_version, status, requested_at, decided_at, decided_by,
-                 reject_reason, reject_comment`,
+      `WITH inserted AS (
+         INSERT INTO device_requests
+           (marbete_id, student_id, serial_number, brand, model, os_version, app_version,
+            status, decided_at, decided_by, created_ip, trace_id, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::device_request_status,
+                 CASE WHEN $8::text = 'pending' THEN NULL ELSE now() END,
+                 $9, $10, $11, now() + interval '30 days')
+         ON CONFLICT (serial_number) WHERE status IN ('pending', 'approved') DO NOTHING
+         RETURNING *
+       )
+       SELECT ${ROW_COLUMNS} FROM inserted dr`,
       [
         args.marbeteId,
         args.studentId,
@@ -138,33 +211,47 @@ export class PgDeviceRequestRepo {
         args.appVersion,
         args.status,
         args.decidedBy,
+        args.createdIp,
+        args.traceId,
       ],
     );
     return r.rows[0] ?? null;
   }
 
   /**
-   * The most recent `approved` request for a serial AND marbete, if
-   * any. The create path reuses it when the device is already
-   * authorized, so a student who retries does not accumulate one
-   * approved row per attempt. The marbete filter matters because the
-   * device allowlist is a SHARED pool: another student's approved
-   * request for the same serial must not be handed back to this
-   * student.
+   * The most recent `approved` request for a serial, whatever marbete asked for
+   * it. The create path uses it to tell "already authorized for THIS student"
+   * (200) from "already authorized for ANOTHER student" (409
+   * `deny.device_already_bound`).
+   */
+  async findApprovedBySerial(serialNumber: string): Promise<DeviceRequestRow | null> {
+    const r = await this.client.query<DeviceRequestRow>(
+      `SELECT ${ROW_COLUMNS}
+         FROM device_requests dr
+        WHERE dr.serial_number = $1
+          AND dr.status = 'approved'
+        ORDER BY dr.requested_at DESC, dr.id DESC
+        LIMIT 1`,
+      [serialNumber],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /**
+   * The most recent `approved` request for a serial AND marbete. Reused so a
+   * student who retries does not accumulate one approved row per attempt.
    */
   async findLatestApprovedBySerial(
     serialNumber: string,
     marbeteId: number,
   ): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
-      `SELECT id, request_id, marbete_id, student_id, serial_number, brand, model,
-              os_version, app_version, status, requested_at, decided_at, decided_by,
-              reject_reason, reject_comment
-         FROM device_requests
-        WHERE serial_number = $1
-          AND marbete_id = $2
-          AND status = 'approved'
-        ORDER BY requested_at DESC, id DESC
+      `SELECT ${ROW_COLUMNS}
+         FROM device_requests dr
+        WHERE dr.serial_number = $1
+          AND dr.marbete_id = $2
+          AND dr.status = 'approved'
+        ORDER BY dr.requested_at DESC, dr.id DESC
         LIMIT 1`,
       [serialNumber, marbeteId],
     );
@@ -172,79 +259,80 @@ export class PgDeviceRequestRepo {
   }
 
   /**
-   * Read a request by its public id. The serial binding is applied by
-   * the service (it compares `row.serial_number` with the serial
-   * presented in the query string) so the repository stays a thin
-   * data-access layer.
+   * Read a request by its public id. The serial binding is applied by the
+   * service (it compares `row.serial_number` with the serial presented in the
+   * query string) so the repository stays a thin data-access layer.
    */
   async findByRequestId(requestId: string): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
-      `SELECT id, request_id, marbete_id, student_id, serial_number, brand, model,
-              os_version, app_version, status, requested_at, decided_at, decided_by,
-              reject_reason, reject_comment
-         FROM device_requests
-        WHERE request_id = $1`,
+      `SELECT ${ROW_COLUMNS}
+         FROM device_requests dr
+        WHERE dr.request_id = $1`,
       [requestId],
     );
     return r.rows[0] ?? null;
   }
 
   /**
-   * Total number of `pending` requests — the denominator of the queue
-   * position the mobile app renders.
-   */
-  async countPending(): Promise<number> {
-    const r = await this.client.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM device_requests WHERE status = 'pending'`,
-    );
-    return Number(r.rows[0]?.count ?? '0');
-  }
-
-  /**
-   * Number of `pending` requests ordered BEFORE this one. The tuple
-   * comparison `(requested_at, id) < ($1, $2)` keeps the ordering
-   * deterministic even when two requests share the same timestamp.
-   */
-  async countPendingAhead(requestedAt: Date, id: number): Promise<number> {
-    const r = await this.client.query<{ count: string }>(
-      `SELECT count(*)::text AS count
-         FROM device_requests
-        WHERE status = 'pending'
-          AND (requested_at, id) < ($1, $2)`,
-      [requestedAt, id],
-    );
-    return Number(r.rows[0]?.count ?? '0');
-  }
-
-  /**
-   * Administrator queue listing. The marbete public uid is joined in so
-   * the operator can recognise the student; the marbete CODE is never
-   * selected.
+   * Administrator queue listing (S8). Filters compose; the marbete filter is an
+   * exact match on the hashed code (the raw code never leaves the request), and
+   * the student filter accepts the SIS id or the Canvas user id.
    */
   async list(filter: ListDeviceRequestsRepoFilter): Promise<{
     rows: DeviceRequestAdminRow[];
     total: number;
   }> {
     const params: unknown[] = [];
-    let where = '';
+    const clauses: string[] = [];
+
     if (filter.status) {
       params.push(filter.status);
-      where = `WHERE dr.status = $${params.length}`;
+      clauses.push(`${EFFECTIVE_STATUS_SQL} = $${params.length}::device_request_status`);
+    }
+    if (filter.marbeteCodeHash) {
+      params.push(filter.marbeteCodeHash);
+      clauses.push(`m.code_hash = $${params.length}`);
+    }
+    if (filter.serialNumber) {
+      params.push(filter.serialNumber);
+      clauses.push(`dr.serial_number = $${params.length}`);
+    }
+    if (filter.studentId) {
+      params.push(filter.studentId);
+      clauses.push(
+        `(s.sis_id = $${params.length} OR s.canvas_user_id::text = $${params.length})`,
+      );
+    }
+    if (filter.from) {
+      params.push(filter.from);
+      clauses.push(`dr.requested_at >= $${params.length}`);
+    }
+    if (filter.to) {
+      params.push(filter.to);
+      clauses.push(`dr.requested_at <= $${params.length}`);
     }
 
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+
     const countResult = await this.client.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM device_requests dr ${where}`,
+      `SELECT count(*)::text AS count
+         FROM device_requests dr
+         LEFT JOIN marbetes m ON m.id = dr.marbete_id
+         LEFT JOIN students_cache s ON s.id = dr.student_id
+         ${where}`,
       params,
     );
 
     params.push(filter.limit, filter.offset);
     const r = await this.client.query<DeviceRequestAdminRow>(
-      `SELECT dr.id, dr.request_id, dr.marbete_id, dr.student_id, dr.serial_number,
-              dr.brand, dr.model, dr.os_version, dr.app_version, dr.status,
-              dr.requested_at, dr.decided_at, dr.decided_by, dr.reject_reason,
-              dr.reject_comment, m.public_uid AS marbete_public_uid
+      `SELECT ${ROW_COLUMNS},
+              m.public_uid  AS marbete_public_uid,
+              s.sis_id      AS student_sis_id,
+              s.canvas_user_id::text AS student_canvas_user_id,
+              s.full_name   AS student_full_name
          FROM device_requests dr
-         JOIN marbetes m ON m.id = dr.marbete_id
+         LEFT JOIN marbetes m ON m.id = dr.marbete_id
+         LEFT JOIN students_cache s ON s.id = dr.student_id
          ${where}
         ORDER BY dr.requested_at DESC, dr.id DESC
         LIMIT $${params.length - 1} OFFSET $${params.length}`,
@@ -255,33 +343,112 @@ export class PgDeviceRequestRepo {
   }
 
   /**
-   * Apply a decision to a `pending` request. The `status = 'pending'`
-   * predicate makes the write a compare-and-set: a request that was
-   * already decided returns `null` (the service turns that into a 409
-   * conflict) and no row can be decided twice.
+   * Apply a decision to a live `pending` request. The predicates make the write
+   * a compare-and-set: a request that was already decided (or expired while the
+   * operator was looking at it) returns `null`, and the service turns that into
+   * `409 deny.request_already_decided`.
    */
   async decide(args: DeviceRequestDecisionArgs): Promise<DeviceRequestRow | null> {
     const r = await this.client.query<DeviceRequestRow>(
-      `UPDATE device_requests
-          SET status = CASE WHEN $2::text = 'approve' THEN 'approved'::device_request_status
-                            ELSE 'rejected'::device_request_status END,
-              decided_at = now(),
-              decided_by = $3,
-              reject_reason = CASE WHEN $2::text = 'approve' THEN NULL ELSE $4 END,
-              reject_comment = CASE WHEN $2::text = 'approve' THEN NULL ELSE $5 END
-        WHERE request_id = $1
-          AND status = 'pending'
-        RETURNING id, request_id, marbete_id, student_id, serial_number, brand, model,
-                  os_version, app_version, status, requested_at, decided_at, decided_by,
-                  reject_reason, reject_comment`,
+      `WITH decided AS (
+         UPDATE device_requests dr
+            SET status = CASE WHEN $2::text = 'approve' THEN 'approved'::device_request_status
+                              ELSE 'rejected'::device_request_status END,
+                decided_at = now(),
+                decided_by = $3,
+                reject_reason = CASE WHEN $2::text = 'approve' THEN NULL ELSE $4 END,
+                reject_comment = CASE WHEN $2::text = 'approve' THEN NULL ELSE $5 END,
+                device_id = CASE WHEN $2::text = 'approve' THEN $6 ELSE dr.device_id END
+          WHERE dr.request_id = $1
+            AND dr.status = 'pending'
+            AND dr.expires_at > now()
+          RETURNING dr.*
+       )
+       SELECT ${ROW_COLUMNS} FROM decided dr`,
       [
         args.requestId,
         args.decision,
         args.decidedBy,
         args.rejectReason,
         args.rejectComment,
+        args.dispositivoId,
       ],
     );
     return r.rows[0] ?? null;
+  }
+
+  /** The current (`entregado`) assignment of a device, if it has one. */
+  async findCurrentAssignment(dispositivoId: number): Promise<{
+    id: number;
+    marbete_id: number;
+    student_id: number | null;
+  } | null> {
+    const r = await this.client.query<{ id: number; marbete_id: number; student_id: number | null }>(
+      `SELECT id, marbete_id, student_id
+         FROM device_assignments
+        WHERE dispositivo_id = $1
+          AND estado = 'entregado'
+        LIMIT 1`,
+      [dispositivoId],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /** The current (`entregado`) assignment OF a marbete, if it has one. */
+  async findCurrentAssignmentByMarbete(marbeteId: number): Promise<{
+    id: number;
+    dispositivo_id: number;
+    student_id: number | null;
+  } | null> {
+    const r = await this.client.query<{
+      id: number;
+      dispositivo_id: number;
+      student_id: number | null;
+    }>(
+      `SELECT id, dispositivo_id, student_id
+         FROM device_assignments
+        WHERE marbete_id = $1
+          AND estado = 'entregado'
+        LIMIT 1`,
+      [marbeteId],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /**
+   * Bind a device to the student through the marbete that asked for it: the
+   * `device_assignments` row is the current (`entregado`) delivery.
+   *
+   * Returns the existing current assignment when there is one; the caller
+   * compares `marbete_id` to tell "already bound exactly like this" from
+   * "bound to a different marbete".
+   */
+  async assignDevice(args: {
+    dispositivoId: number;
+    marbeteId: number;
+    studentId: number | null;
+    actor: string;
+  }): Promise<{ id: number; marbete_id: number; student_id: number | null } | null> {
+    const current = await this.findCurrentAssignment(args.dispositivoId);
+    if (current) return current;
+
+    const r = await this.client.query<{ id: number; marbete_id: number; student_id: number | null }>(
+      `INSERT INTO device_assignments
+         (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, $4, 'entregado')
+       RETURNING id, marbete_id, student_id`,
+      [args.dispositivoId, args.marbeteId, args.studentId, args.actor],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /** Record one transition in `device_request_events`. */
+  async insertEvent(args: DeviceRequestEventArgs): Promise<void> {
+    await this.client.query(
+      `INSERT INTO device_request_events
+         (request_id, from_status, to_status, actor_id, comment)
+       VALUES ($1, $2::device_request_status, $3::device_request_status, $4, $5)`,
+      [args.requestId, args.fromStatus, args.toStatus, args.actorId, args.comment],
+    );
   }
 }
