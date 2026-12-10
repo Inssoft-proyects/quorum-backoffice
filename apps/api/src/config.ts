@@ -118,20 +118,25 @@ const ConfigSchema = z.object({
 
   // MFA device requests (student-facing self-registration queue).
   //
-  // Two independent budgets are charged per request: one per marbete
-  // (keyed by the sha256 of the code) and one per client IP. The
-  // window is intentionally long (hours): the queue is a human-in-the-
-  // loop approval flow, not a per-second API, and the abuse it must
-  // stop is a student (or a leaked code) flooding the administrator
-  // queue.
+  // Two independent budgets are charged per request, per the approved
+  // contract (S12):
   //
-  // The per-marbete budget is the tight one (a student opening a
-  // handful of requests). The per-IP budget MUST be much larger: a
-  // classroom full of students shares one NAT address, so the IP budget
-  // has to absorb a whole class before it starts rejecting students.
+  //   - one per DEVICE SERIAL (5 per minute) — the tight budget, so a
+  //     single device cannot flood the administrator queue;
+  //   - one per client IP (20 per minute) — wider, because a classroom
+  //     behind one NAT address shares it.
+  //
+  // The read budget (60 per minute per IP) covers the polling of
+  // `GET /api/v1/mfa/device-requests/{request_id}`.
   DEVICE_REQUEST_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
-  DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(3600),
-  DEVICE_REQUEST_RATE_LIMIT_IP_MAX: z.coerce.number().int().positive().default(200),
+  DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  DEVICE_REQUEST_RATE_LIMIT_IP_MAX: z.coerce.number().int().positive().default(20),
+  DEVICE_REQUEST_STATE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
+
+  // Push installation registration (`PUT/DELETE /api/v1/push/installations`).
+  // One budget per MFA session (S12: 30 per minute).
+  PUSH_INSTALLATION_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),
+  PUSH_INSTALLATION_RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
 
   // -------------------------------------------------------------------------
   // Device enrollment (registration plane, NOT the access plane)

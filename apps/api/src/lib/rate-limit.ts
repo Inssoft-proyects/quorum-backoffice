@@ -93,27 +93,33 @@ export async function hitRateLimit(
  *
  * The budget is charged on TWO independent keys:
  *
- *   - `marbete:<sha256(code)>` — one budget per marbete, so a single
- *     student cannot flood the queue with requests.
- *   - `ip:<addr>` — one budget per client address, so a leaked marbete
- *     code cannot be sprayed from many devices.
+ *   - `serial:<serial_number>` — one budget per DEVICE, so a single device
+ *     cannot flood the queue with requests (S12: 5 per minute).
+ *   - `ip:<addr>` — one budget per client address, so a leaked marbete code
+ *     cannot be sprayed from many devices (S12: 20 per minute).
  *
- * The marbete code is hashed before it reaches the key: the raw code is
- * a secret and must never appear in a Redis key (keys are visible in
- * `KEYS`/`MONITOR` output and in slow-log lines).
+ * The serial is not a secret (it is the device's printed identifier and it is
+ * compared against MFA in the clear), so it may key the counter. The marbete
+ * code never appears here: it is hashed before it reaches any key.
  *
- * The two budgets are SEPARATE (the caller applies one maximum per
- * scope): a classroom full of students behind the same NAT shares the
- * IP budget, so the IP maximum must be an order of magnitude larger
- * than the per-marbete one. Sharing a single maximum would make the
- * sixth student of the morning answer 429.
+ * The two budgets are SEPARATE (the caller applies one maximum per scope): a
+ * classroom full of students behind the same NAT shares the IP budget, so the
+ * IP maximum has to be larger than the per-serial one.
  */
 export function deviceRequestRateLimitKeys(args: {
-  marbeteCodeHash: string;
+  serialNumber: string;
   ip: string | null;
-}): { key: string; scope: 'marbete' | 'ip' }[] {
+}): { key: string; scope: 'serial' | 'ip' }[] {
   return [
-    { key: `mfa_device_request:marbete:${args.marbeteCodeHash}`, scope: 'marbete' },
+    { key: `mfa_device_request:serial:${args.serialNumber}`, scope: 'serial' },
     { key: `mfa_device_request:ip:${args.ip ?? 'unknown'}`, scope: 'ip' },
   ];
+}
+
+/**
+ * Key of the read budget of `GET /api/v1/mfa/device-requests/{id}` (S12: 60
+ * requests per minute per client address).
+ */
+export function deviceRequestStateRateLimitKey(ip: string | null): string {
+  return `mfa_device_request_state:ip:${ip ?? 'unknown'}`;
 }

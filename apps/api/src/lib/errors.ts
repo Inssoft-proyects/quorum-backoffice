@@ -87,10 +87,18 @@ export function httpErrorHandler(
   // Zod validation failures
   if ('issues' in (err as ZodError) && Array.isArray((err as ZodError).issues)) {
     const zodErr = err as ZodError;
+    // `field`/`error` are the documented shape of the device-request contract
+    // (S5); `path`/`message` stay so existing readers keep working.
+    const details = zodErr.issues.map((i) => ({
+      field: i.path.join('.'),
+      error: i.code,
+      path: i.path,
+      message: i.message,
+    }));
     const envelope: ErrorEnvelope = {
       code: 'validation_error',
-      message: 'request payload failed validation',
-      details: zodErr.issues.map((i) => ({ path: i.path, message: i.message })),
+      message: zodErr.issues[0]?.message ?? 'request payload failed validation',
+      details,
       traceId,
     };
     req.log.warn({ traceId }, 'validation_error');

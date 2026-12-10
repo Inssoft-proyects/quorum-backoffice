@@ -1,9 +1,13 @@
 /**
  * Zod DTOs + role hierarchy for the backoffice auth surface.
  *
- * Roles are ordered by privilege: operator < auditor < admin. The `auditor`
- * role can read everything (marbetes, dispositivos, audit) but cannot write.
- * `admin` can do everything. `operator` can read and perform limited writes.
+ * Roles are ordered by privilege: operator < auditor = prefectura < admin. The
+ * `auditor` role can read everything (marbetes, dispositivos, audit) but cannot
+ * write. `admin` can do everything. `operator` can read and perform limited
+ * writes. `prefectura` sits at the read level and holds exactly one privileged
+ * capability (`dispositivo.solicitud.decidir`), granted through the capability
+ * map rather than through the hierarchy, so a new role never needs a route
+ * rewrite.
  *
  * Login surface (single-step username + pre-issued OTP):
  *   - POST /api/v1/auth/login   → `LoginRequestOtp` ({ username, otp })
@@ -16,17 +20,34 @@
  */
 import { z } from 'zod';
 
-export const UserRole = z.enum(['admin', 'operator', 'auditor']);
+export const UserRole = z.enum(['admin', 'operator', 'auditor', 'prefectura']);
 export type UserRole = z.infer<typeof UserRole>;
 
 export const ROLE_HIERARCHY: Record<UserRole, number> = {
   operator: 1,
   auditor: 2,
+  prefectura: 2,
   admin: 3,
 };
 
 export function hasAtLeastRole(actual: UserRole, min: UserRole): boolean {
   return ROLE_HIERARCHY[actual] >= ROLE_HIERARCHY[min];
+}
+
+/**
+ * Capabilities are the authorization vocabulary of the privileged actions that
+ * must not be tied to a role name. A route asks for a capability; this map is
+ * the only place that knows which roles hold it.
+ */
+export const Capability = z.enum(['dispositivo.solicitud.decidir']);
+export type Capability = z.infer<typeof Capability>;
+
+export const CAPABILITY_GRANTS: Record<Capability, readonly UserRole[]> = {
+  'dispositivo.solicitud.decidir': ['admin', 'prefectura'],
+};
+
+export function hasCapability(role: UserRole, capability: Capability): boolean {
+  return CAPABILITY_GRANTS[capability].includes(role);
 }
 
 /**

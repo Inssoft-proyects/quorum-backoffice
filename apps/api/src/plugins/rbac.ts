@@ -12,8 +12,8 @@
  * implements the comparisons, so e.g. admin satisfies auditor.
  */
 import type { FastifyRequest } from 'fastify';
-import type { UserRole } from '@quorum-backoffice/shared';
-import { hasAtLeastRole } from '@quorum-backoffice/shared';
+import type { Capability, UserRole } from '@quorum-backoffice/shared';
+import { hasAtLeastRole, hasCapability } from '@quorum-backoffice/shared';
 import { AppError } from '../lib/errors';
 
 /**
@@ -45,6 +45,32 @@ export function requireRole(minRole: UserRole) {
         `role '${minRole}' required`,
         403,
         { actual: req.session.user.role, required: minRole },
+      );
+    }
+  };
+}
+
+/**
+ * Require a session whose role holds a CAPABILITY.
+ *
+ * Capabilities are the authorization vocabulary for privileged actions that
+ * must not be tied to a role name (the device-request decision is the first
+ * one: `dispositivo.solicitud.decidir` belongs to `admin` and `prefectura`).
+ * Adding a role later means editing the grant map, never the routes.
+ *
+ * 401 if there is no session, 403 when the role lacks the capability.
+ */
+export function requireCapability(capability: Capability) {
+  return async (req: FastifyRequest): Promise<void> => {
+    if (!req.session?.user) {
+      throw new AppError('unauthorized', 'authentication required', 401);
+    }
+    if (!hasCapability(req.session.user.role, capability)) {
+      throw new AppError(
+        'forbidden',
+        `capability '${capability}' required`,
+        403,
+        { actual: req.session.user.role, required: capability },
       );
     }
   };
