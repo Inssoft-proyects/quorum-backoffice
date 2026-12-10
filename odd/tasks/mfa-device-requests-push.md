@@ -279,3 +279,15 @@ Decisiones de implementación tomadas durante la ejecución:
 - **Mensaje del envelope de validación**: el handler global ahora devuelve el mensaje del primer issue (en español para este contrato) y `details[{field,error,path,message}]`, conservando `path`/`message` para no romper lectores existentes.
 - **Clave del límite de sesión en push**: se hashea el token de sesión (SHA-256) antes de usarlo como clave de Redis; nunca se escribe la credencial en una clave.
 - **Capacidad `dispositivo.solicitud.decidir`**: `prefectura` entra en la jerarquía al nivel de `auditor` (lee la cola) y obtiene la decisión solo por el mapa de capacidades, no por jerarquía.
+
+**L5 — reparación detectada en la validación E2E en vivo (2026-12-10):**
+
+Al arrancar el servidor real contra `quorum_backoffice_test`, el `POST /api/v1/mfa/device-requests` respondía 500 con `column "from_status" of relation "device_request_events" does not exist`: esa base ya traía una `device_request_events` más estrecha de un intento previo, y `CREATE TABLE IF NOT EXISTS` de 0036 no ensancha una tabla existente. Las suites no lo detectaron porque dropean la tabla antes de migrar; el arranque real sí.
+
+Se agregó `0037_device_request_events_repair.sql`: añade `from_status`/`to_status` si faltan, rellena `to_status` desde el estado de la solicitud y lo promueve a `NOT NULL` cuando no queda ningún nulo. Es idempotente y no-op en bases creadas limpiamente por 0036.
+
+Evidencia final de la ejecución:
+- `npm run typecheck`: sin errores.
+- `npm test`: 38/38 suites, 454/454 tests (incluye `test/e2e/push-e2e.test.ts`, que levanta el portal real, el planner y un stub FCM).
+- `npm run test:integration` con las tres compuertas disposable: 23/23 suites, 259/259 tests, 0 skipped.
+- Smoke HTTP contra el servidor real: 201 con `expires_at` a 30 días y cola en `null`, 200 idempotente, `GET` con la forma exacta de S6, 404 por serial distinto, `401 deny.marbete_unknown` con el mensaje literal, 401 sin sesión en `/approve` y en la cola, `401 otp_required` con sesión sin `X-OTP-Code`.
