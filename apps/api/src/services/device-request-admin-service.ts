@@ -1,40 +1,33 @@
 /**
- * Device-request administration service — the operator-facing half of
- * the flow.
+ * Device-request administration service — the operator-facing half of the flow.
  *
- * The student app can only OPEN a request; it can never decide it.
- * This service owns the two operator surfaces:
+ * Contract: `odd/tasks/mfa-device-requests-push.md` (S8–S11).
  *
- *   - `GET  /api/v1/mfa/device-requests` — the queue (optional status
- *     filter, paginated). The list carries the marbete PUBLIC uid, the
- *     device serial and the device metadata the student sent, so the
- *     operator can recognise both the student and the device. The
- *     marbete CODE is never part of the read model.
- *   - `POST /api/v1/mfa/device-requests/:request_id/decision` — approve
- *     or reject a `pending` request.
+ *   GET  /api/v1/mfa/device-requests            — the queue (filters + paging)
+ *   POST /api/v1/mfa/device-requests/{id}/approve
+ *   POST /api/v1/mfa/device-requests/{id}/reject
  *
- * Decision semantics:
+ * Approval is ONE transaction (S11.8):
  *
- *   - approve → the device enters the approved-device allowlist: the
- *     `dispositivos` row is created (or reactivated when the serial
- *     already exists in the `revoked` state, reusing the logical-delete
- *     model of `dispositivos-service.ts`) and the request flips to
- *     `approved`.
- *   - reject  → the request flips to `rejected` and the operator's
- *     reason (mandatory) and comment (optional) are stored verbatim.
- *     They are already redacted by the operator: the service never
- *     rewrites them.
+ *   1. the device enters the approved-device allowlist (created, or reactivated
+ *      when the serial exists in the `revoked` state);
+ *   2. it is bound to the student through the marbete that asked for it, as the
+ *      current `device_assignments` delivery;
+ *   3. the request flips to `approved` with `decided_by` / `decided_at`;
+ *   4. the transition lands in `device_request_events` and in the audit log.
  *
- * Both the allowlist row and the request decision are written in ONE
- * transaction: a device that entered the allowlist without a matching
- * `approved` request (or the other way round) would be an
- * unrecoverable inconsistency.
+ * If any step fails the whole decision rolls back: an allowlist row without its
+ * request decision (or the reverse) would be an unrecoverable inconsistency and
+ * MFA would answer `deny.device_not_bound_to_student`.
  *
- * The decision is a privileged action and therefore requires the
- * operator's single-use OTP (scope `device_request.decide`), exactly
- * like the destructive device/marbete surfaces.
+ * Idempotency: deciding again in the SAME direction answers 200 with the final
+ * state (the acceptance case "two simultaneous approvals: one wins, the other
+ * receives the final state"). Deciding in the opposite direction, or deciding a
+ * request that expired while the operator was looking at it, answers
+ * `409 deny.request_already_decided` with the current status in `details`.
  */
 import type pg from 'pg';
+import { DEVICE_REQUEST_DECISION_OTP_SCOPE } from '@quorum-backoffice/shared';
 import { AppError } from '../lib/errors';
 import { AuditService } from '../services/audit-service';
 import { OtpClient } from './otp-client';
@@ -42,10 +35,11 @@ import {
   PgDeviceRequestRepo,
   type DeviceRequestAdminRow,
   type DeviceRequestRow,
+  type EffectiveDeviceRequestStatus,
+  type ListDeviceRequestsRepoFilter,
 } from '../repositories/pg-device-requests';
 import { PgDispositivoRepo, type DispositivoRow } from '../repositories/pg-dispositivos';
-import { DEVICE_REQUEST_DECISION_OTP_SCOPE } from '@quorum-backoffice/shared';
-import type { DeviceRequestLogger } from './mfa-device-request-service';
+import { DEVICE_REQUEST_MESSAGES, type DeviceRequestLogger } from './mfa-device-request-service';
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -66,31 +60,82 @@ export interface DispositivoWriteRepoLike {
   ): Promise<DispositivoRow | null>;
 }
 
-/** The narrow read/write surface the queue needs on `device_requests`. */
+/** The narrow read/write surface the queue and the decisions need. */
 export interface DeviceRequestAdminRepoLike {
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
-  list(filter: {
-    status: 'pending' | 'approved' | 'rejected' | undefined;
-    limit: number;
-    offset: number;
-  }): Promise<{ rows: DeviceRequestAdminRow[]; total: number }>;
+  list(filter: ListDeviceRequestsRepoFilter): Promise<{
+    rows: DeviceRequestAdminRow[];
+    total: number;
+  }>;
   decide(args: {
     requestId: string;
     decision: 'approve' | 'reject';
     decidedBy: string;
     rejectReason: string | null;
     rejectComment: string | null;
+    dispositivoId: number | null;
   }): Promise<DeviceRequestRow | null>;
+  assignDevice(args: {
+    dispositivoId: number;
+    marbeteId: number;
+    studentId: number | null;
+    actor: string;
+  }): Promise<{ id: number; marbete_id: number; student_id: number | null } | null>;
+  insertEvent(args: {
+    requestId: string;
+    fromStatus: EffectiveDeviceRequestStatus | null;
+    toStatus: EffectiveDeviceRequestStatus;
+    actorId: string | null;
+    comment: string | null;
+  }): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
 // Public types
 // ---------------------------------------------------------------------------
 
+export interface DeviceRequestAdminListFilter {
+  status?: EffectiveDeviceRequestStatus | undefined;
+  marbeteCodeHash?: string | undefined;
+  serialNumber?: string | undefined;
+  studentId?: string | undefined;
+  from?: Date | undefined;
+  to?: Date | undefined;
+  page: number;
+  pageSize: number;
+}
+
+export interface DeviceRequestAdminListItem {
+  request_id: string;
+  status: EffectiveDeviceRequestStatus;
+  requested_at: string;
+  decided_at: string | null;
+  expires_at: string | null;
+  decided_by: string | null;
+  reject_reason: string | null;
+  reject_comment: string | null;
+  marbete_public_uid: string | null;
+  student: { student_id: string; name: string | null; matricula: string | null } | null;
+  device: {
+    serial_number: string;
+    brand: string | null;
+    model: string | null;
+    os_version: string | null;
+    app_version: string | null;
+  };
+}
+
+export interface DeviceRequestAdminListResult {
+  items: DeviceRequestAdminListItem[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
 export interface DeviceRequestDecisionInput {
-  decision: 'approve' | 'reject';
   rejectReason: string | null;
   rejectComment: string | null;
+  comment: string | null;
   otpCode: string | undefined;
 }
 
@@ -102,23 +147,17 @@ export interface DeviceRequestAdminMeta {
 export interface DeviceRequestDecisionResult {
   requestId: string;
   status: 'approved' | 'rejected';
+  requestedAt: Date;
   decidedAt: Date | null;
+  decidedBy: string | null;
+  expiresAt: null;
+  rejectReason: string | null;
+  rejectComment: string | null;
   dispositivoId: number | null;
 }
 
 export interface DeviceRequestAdminDeps {
-  /**
-   * The pool-like client used for the reads that happen OUTSIDE the
-   * transaction (the request lookup). The API decorates the instance
-   * with `app.pg`, whose `query` signature matches `pg.Pool`.
-   */
   pool: pg.Pool;
-  /**
-   * Transaction runner. The API exposes `app.pg.tx(fn)`, which opens a
-   * client, runs the callback inside BEGIN/COMMIT and releases it. The
-   * device-row write and the request decision MUST land together, so
-   * the whole decision runs inside this callback.
-   */
   tx: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
   log: DeviceRequestLogger;
   otp: OtpClient;
@@ -150,118 +189,150 @@ export class DeviceRequestAdminService {
       deps.dispositivoRepoFactory ?? ((client) => new PgDispositivoRepo(client));
   }
 
-  /**
-   * The administrator queue, newest first.
-   */
-  async list(filter: {
-    status: 'pending' | 'approved' | 'rejected' | undefined;
-    limit: number;
-    offset: number;
-  }): Promise<{
-    total: number;
-    limit: number;
-    offset: number;
-    items: {
-      request_id: string;
-      serial_number: string;
-      brand: string | null;
-      model: string | null;
-      os_version: string | null;
-      app_version: string | null;
-      status: 'pending' | 'approved' | 'rejected';
-      requested_at: string;
-      decided_at: string | null;
-      decided_by: string | null;
-      reject_reason: string | null;
-      reject_comment: string | null;
-      marbete_public_uid: string;
-    }[];
-  }> {
+  /** The administrator queue, newest first (S8). */
+  async list(filter: DeviceRequestAdminListFilter): Promise<DeviceRequestAdminListResult> {
     const repo = this.repoFactory(this.pool);
-    const { rows, total } = await repo.list(filter);
+    const { rows, total } = await repo.list({
+      status: filter.status,
+      marbeteCodeHash: filter.marbeteCodeHash,
+      serialNumber: filter.serialNumber,
+      studentId: filter.studentId,
+      from: filter.from,
+      to: filter.to,
+      limit: filter.pageSize,
+      offset: (filter.page - 1) * filter.pageSize,
+    });
+
     return {
+      items: rows.map((row) => this.toListItem(row)),
+      page: filter.page,
+      page_size: filter.pageSize,
       total,
-      limit: filter.limit,
-      offset: filter.offset,
-      items: rows.map((r) => ({
-        request_id: r.request_id,
-        serial_number: r.serial_number,
-        brand: r.brand,
-        model: r.model,
-        os_version: r.os_version,
-        app_version: r.app_version,
-        status: r.status,
-        requested_at: r.requested_at.toISOString(),
-        decided_at: r.decided_at ? r.decided_at.toISOString() : null,
-        decided_by: r.decided_by,
-        reject_reason: r.reject_reason,
-        reject_comment: r.reject_comment,
-        marbete_public_uid: r.marbete_public_uid,
-      })),
     };
   }
 
-  /**
-   * Decide a `pending` request.
-   *
-   * Throws `AppError`:
-   *   - `deny.request_unknown` (404) — unknown request id.
-   *   - `conflict` (409) — the request was already decided.
-   *   - `otp_required` / `otp_invalid` (401) — operator OTP missing or
-   *     rejected by quorum-otp.
-   *   - `validation_error` (400) — a rejection without a reason.
-   */
-  async decide(
+  /** Approve a pending (or already approved) request. */
+  async approve(
     requestId: string,
-    input: DeviceRequestDecisionInput,
+    input: { comment: string | null; otpCode: string | undefined },
     actor: string,
     meta: DeviceRequestAdminMeta = {},
   ): Promise<DeviceRequestDecisionResult> {
-    const repo = this.repoFactory(this.pool);
+    return this.decide('approve', requestId, {
+      rejectReason: null,
+      rejectComment: null,
+      comment: input.comment ?? null,
+      otpCode: input.otpCode,
+    }, actor, meta);
+  }
 
+  /** Reject a pending (or already rejected) request. */
+  async reject(
+    requestId: string,
+    input: { rejectReason: string; rejectComment: string | null; otpCode: string | undefined },
+    actor: string,
+    meta: DeviceRequestAdminMeta = {},
+  ): Promise<DeviceRequestDecisionResult> {
+    return this.decide('reject', requestId, {
+      rejectReason: input.rejectReason,
+      rejectComment: input.rejectComment ?? null,
+      comment: input.rejectComment ?? null,
+      otpCode: input.otpCode,
+    }, actor, meta);
+  }
+
+  // -------------------------------------------------------------------------
+  // Internals
+  // -------------------------------------------------------------------------
+
+  private async decide(
+    decision: 'approve' | 'reject',
+    requestId: string,
+    input: DeviceRequestDecisionInput,
+    actor: string,
+    meta: DeviceRequestAdminMeta,
+  ): Promise<DeviceRequestDecisionResult> {
+    const repo = this.repoFactory(this.pool);
     const existing = await repo.findByRequestId(requestId);
     if (!existing) {
-      throw new AppError('deny.request_unknown', 'device request unknown', 404);
+      throw new AppError('deny.request_unknown', DEVICE_REQUEST_MESSAGES.requestUnknown, 404);
+    }
+
+    const wanted: 'approved' | 'rejected' = decision === 'approve' ? 'approved' : 'rejected';
+    if (existing.status === wanted) {
+      // Same-direction decision: idempotent, answer the final state.
+      return this.toDecisionResult(existing, existing.device_id);
     }
     if (existing.status !== 'pending') {
-      throw AppError.conflict('device request was already decided');
-    }
-    if (input.decision === 'reject' && !input.rejectReason) {
       throw new AppError(
-        'validation_error',
-        'reject_reason is required to reject a device request',
-        400,
+        'deny.request_already_decided',
+        'La solicitud ya fue decidida.',
+        409,
+        { status: existing.status },
       );
     }
 
     // The operator OTP is verified BEFORE the transaction opens: it is a
-    // network call to quorum-otp and must not hold a DB transaction.
+    // network call to quorum-otp and must not hold a database transaction.
     const otpId = await this.verifyOtp(actor, input.otpCode);
 
     return this.tx(async (client) => {
       const txRepo = this.repoFactory(client);
       let dispositivoId: number | null = null;
 
-      if (input.decision === 'approve') {
+      if (decision === 'approve') {
         dispositivoId = await this.promoteDevice(client, existing, actor);
+        const assignment = await txRepo.assignDevice({
+          dispositivoId,
+          marbeteId: existing.marbete_id,
+          studentId: existing.student_id,
+          actor,
+        });
+        if (!assignment || assignment.marbete_id !== existing.marbete_id) {
+          throw new AppError(
+            'deny.device_already_bound',
+            DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
+            409,
+          );
+        }
       }
 
       const decided = await txRepo.decide({
         requestId,
-        decision: input.decision,
+        decision,
         decidedBy: actor,
-        rejectReason: input.decision === 'reject' ? input.rejectReason : null,
-        rejectComment: input.decision === 'reject' ? input.rejectComment : null,
+        rejectReason: decision === 'reject' ? input.rejectReason : null,
+        rejectComment: decision === 'reject' ? input.rejectComment : null,
+        dispositivoId,
       });
       if (!decided) {
-        throw AppError.conflict('device request was already decided');
+        // Lost the compare-and-set: another operator decided first, or the
+        // request expired while this one was open. Re-read to report the real
+        // state instead of guessing.
+        const current = await txRepo.findByRequestId(requestId);
+        if (current && current.status === wanted) {
+          return this.toDecisionResult(current, current.device_id);
+        }
+        throw new AppError(
+          'deny.request_already_decided',
+          'La solicitud ya fue decidida.',
+          409,
+          { status: current?.status ?? 'expired' },
+        );
       }
 
-      const audit = new AuditService(client);
+      await txRepo.insertEvent({
+        requestId: decided.request_id,
+        fromStatus: 'pending',
+        toStatus: wanted,
+        actorId: actor,
+        comment: input.comment,
+      });
+
+      const audit = new AuditService(client as unknown as pg.Pool);
       await audit.write({
         actorId: actor,
-        action:
-          input.decision === 'approve' ? 'device_request.approve' : 'device_request.reject',
+        action: decision === 'approve' ? 'device_request.approve' : 'device_request.reject',
         entityType: 'device_request',
         entityId: decided.request_id,
         afterJson: {
@@ -274,31 +345,64 @@ export class DeviceRequestAdminService {
         userAgent: meta.userAgent ?? null,
       });
 
-      return {
-        requestId: decided.request_id,
-        status: decided.status === 'approved' ? 'approved' : 'rejected',
-        decidedAt: decided.decided_at,
-        dispositivoId,
-      };
+      return this.toDecisionResult(decided, dispositivoId);
     });
   }
 
-  // -------------------------------------------------------------------------
-  // Internals
-  // -------------------------------------------------------------------------
+  private toDecisionResult(
+    row: DeviceRequestRow,
+    dispositivoId: number | null,
+  ): DeviceRequestDecisionResult {
+    const status: 'approved' | 'rejected' = row.status === 'approved' ? 'approved' : 'rejected';
+    return {
+      requestId: row.request_id,
+      status,
+      requestedAt: row.requested_at,
+      decidedAt: row.decided_at,
+      decidedBy: row.decided_by,
+      expiresAt: null,
+      rejectReason: status === 'rejected' ? row.reject_reason : null,
+      rejectComment: status === 'rejected' ? row.reject_comment : null,
+      dispositivoId: dispositivoId ?? row.device_id,
+    };
+  }
+
+  private toListItem(row: DeviceRequestAdminRow): DeviceRequestAdminListItem {
+    const studentId = row.student_sis_id ?? row.student_canvas_user_id ?? null;
+    const decided = row.status === 'approved' || row.status === 'rejected';
+    return {
+      request_id: row.request_id,
+      status: row.status,
+      requested_at: row.requested_at.toISOString(),
+      decided_at: row.decided_at ? row.decided_at.toISOString() : null,
+      expires_at: decided ? null : row.expires_at.toISOString(),
+      decided_by: row.decided_by,
+      reject_reason: row.reject_reason,
+      reject_comment: row.reject_comment,
+      marbete_public_uid: row.marbete_public_uid,
+      student:
+        studentId === null
+          ? null
+          : {
+              student_id: studentId,
+              name: row.student_full_name,
+              matricula: row.student_sis_id,
+            },
+      device: {
+        serial_number: row.serial_number,
+        brand: row.brand,
+        model: row.model,
+        os_version: row.os_version,
+        app_version: row.app_version,
+      },
+    };
+  }
 
   /**
-   * Put the requested device into the approved-device allowlist.
-   *
-   * The device is an AUTHORIZATION factor, not an identity factor (see
-   * `odd/tasks/mfa-shared-device-allowlist.md`): the row is created
-   * with the brand/model the student reported, and the marbete → student
-   * binding is NOT copied over (it was retired together with
-   * `dispositivos.assigned_student_id`).
-   *
-   * A serial that already exists in the `revoked` state is reactivated
-   * (the logical-delete model of `dispositivos-service.ts`); a serial
-   * that is already `active` is left untouched.
+   * Put the requested device into the approved-device allowlist and return its
+   * id. A serial that already exists in the `revoked` state is reactivated (the
+   * logical-delete model of `dispositivos-service.ts`); an already `active` row
+   * is reused unchanged.
    */
   private async promoteDevice(
     client: pg.PoolClient,
@@ -306,8 +410,8 @@ export class DeviceRequestAdminService {
     actor: string,
   ): Promise<number> {
     const dispositivos = this.dispositivoRepoFactory(client);
-    const existing = await dispositivos.findBySerialNumber(request.serial_number);
 
+    const existing = await dispositivos.findBySerialNumber(request.serial_number);
     if (existing && existing.status === 'active') {
       return existing.id;
     }
@@ -333,7 +437,11 @@ export class DeviceRequestAdminService {
     } catch (err) {
       const e = err as { code?: string };
       if (e.code === '23505') {
-        throw AppError.conflict('device serial already exists');
+        throw new AppError(
+          'deny.device_already_bound',
+          DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
+          409,
+        );
       }
       throw err;
     }

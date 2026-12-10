@@ -96,6 +96,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0033_push_jobs.sql',
       '0034_push_deliveries.sql',
       '0035_push_delivery_retries.sql',
+      '0036_device_requests_contract.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -139,6 +140,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0033_push_jobs.sql',
       '0034_push_deliveries.sql',
       '0035_push_delivery_retries.sql',
+      '0036_device_requests_contract.sql',
     ]);
   });
 
@@ -242,12 +244,19 @@ describe('migrations runner (integration, real PG)', () => {
       'id', 'request_id', 'marbete_id', 'student_id', 'serial_number', 'brand', 'model',
       'os_version', 'app_version', 'status', 'requested_at', 'decided_at', 'decided_by',
       'reject_reason', 'reject_comment',
+      // 0036_device_requests_contract.sql
+      'expires_at', 'device_id', 'created_ip', 'trace_id',
     ]);
 
     const statuses = await pool.query<{ enum_label: string }>(
       "SELECT unnest(enum_range(NULL::device_request_status))::text AS enum_label",
     );
-    expect(statuses.rows.map((row) => row.enum_label)).toEqual(['pending', 'approved', 'rejected']);
+    expect(statuses.rows.map((row) => row.enum_label)).toEqual([
+      'pending',
+      'approved',
+      'rejected',
+      'expired',
+    ]);
 
     const actions = await pool.query<{ enum_label: string }>(
       "SELECT unnest(enum_range(NULL::audit_action))::text AS enum_label",
