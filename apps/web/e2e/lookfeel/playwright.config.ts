@@ -4,11 +4,11 @@ import { defineConfig, devices } from '@playwright/test';
  * Playwright config for the read-only UI/UX audit suite.
  *
  * - The BackOffice is deployed on the dedicated subdomain
- *   `backoffice.quorum.asistentepro.mx` (see
+ *   `backoffice.inecuni.com` (see
  *   `apps/web/next.config.ts`, `infra/nginx/backoffice.quorum.asistentepro.mx.conf`
  *   and `odd/tasks/backoffice-cors-same-origin.md`). The Next.js app
  *   still uses `basePath: '/backoffice'` so the canonical login URL is
- *   `https://backoffice.quorum.asistentepro.mx/backoffice/login`. Specs
+ *   `https://backoffice.inecuni.com/backoffice/login`. Specs
  *   MUST keep navigating via `/backoffice/...` (e.g. `/backoffice/login`,
  *   `/backoffice/dashboard`); the login helper in `helpers/login.ts`
  *   uses `/backoffice/login` as the single canonical login path.

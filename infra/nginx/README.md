@@ -1,12 +1,11 @@
-# Production deployment with nginx
+# Nginx deployment reference
 
-This directory contains the production nginx vhost for deploying the
-Quorum Backoffice behind an nginx reverse proxy with Let's Encrypt TLS.
+This directory contains nginx vhost configuration and deployment notes. The VPS/systemd procedure below is historical; current production uses the k3s release procedure in `RUNBOOK.md`.
 
 ## Prerequisites
 
 - Ubuntu 22.04+ on the VPS (or any distro with nginx >= 1.18).
-- A registered A-record for `quorum.asistentepro.mx` pointing at the VPS IP.
+- A registered A-record for `quorum.inecuni.com` pointing at the VPS IP.
 - Node.js 22 installed (`/usr/bin/node`).
 - PostgreSQL 18 + Redis 8 installed and reachable.
 - The repo cloned to `/opt/quorum-backoffice`.
@@ -54,26 +53,19 @@ AUTH_COOKIE_NAME=__Host-sid
 AUTH_COOKIE_SECURE=true
 AUTH_LOGIN_MAX_ATTEMPTS=5
 AUTH_LOGIN_WINDOW_SECONDS=900
-ALLOWED_ORIGIN=https://quorum.asistentepro.mx
+ALLOWED_ORIGIN=https://backoffice.inecuni.com
 ```
 
 `/etc/quorum-backoffice/web.env`:
 
 ```ini
 NODE_ENV=production
-NEXT_PUBLIC_API_URL=https://quorum.asistentepro.mx/backoffice
+NEXT_PUBLIC_API_URL=https://backoffice.inecuni.com
 ```
 
 #### Path layout
 
-The Quorum Backoffice is mounted at `/backoffice/` under the domain
-because the root (`/`) hosts Jitsi. The Next.js app uses
-`basePath: '/backoffice'` (in `apps/web/next.config.ts`) to auto-prefix
-all internal links. Nginx uses `rewrite` directives to strip the
-prefix when forwarding to the backend services, so the api continues
-to serve at `/api/v1/...` internally and the web serves at `/...`
-internally — the `/backoffice/` prefix exists only at the public
-edge.
+The Backoffice uses the dedicated `backoffice.inecuni.com` host. The Next.js app uses `basePath: '/backoffice'` (in `apps/web/next.config.ts`) to auto-prefix internal links. Nginx routes API and web traffic to their respective upstreams.
 
 ### 4. Bootstrap the first admin
 
@@ -117,7 +109,7 @@ sudo nginx -t
 ### 7. Provision Let's Encrypt certificate
 
 ```bash
-sudo certbot --nginx -d quorum.asistentepro.mx
+sudo certbot --nginx -d quorum.inecuni.com
 # Follow the prompts. certbot will edit the vhost to point at the issued cert.
 sudo systemctl reload nginx
 ```
@@ -133,14 +125,14 @@ sudo certbot renew --dry-run
 
 ```bash
 # TLS + health probe.
-curl https://quorum.asistentepro.mx/healthz
+curl https://backoffice.inecuni.com/healthz
 # → 200 OK
 
-curl https://quorum.asistentepro.mx/readyz
+curl https://backoffice.inecuni.com/readyz
 # → 200 {status:"ok",checks:{pg:"ok",redis:"ok",otp:"ok"}}
 
 # Open the web UI in your browser.
-xdg-open https://quorum.asistentepro.mx/login
+xdg-open https://backoffice.inecuni.com/login
 ```
 
 ## Operational notes

@@ -17,7 +17,7 @@
 import { chromium } from "playwright";
 import { execSync } from "node:child_process";
 
-const ORIGIN = "https://backoffice.quorum.asistentepro.mx";
+const ORIGIN = "https://backoffice.inecuni.com";
 const EMAIL = "admin@quorum.local";
 
 function kubectl(args) {
@@ -48,7 +48,7 @@ async function waitForOtpInLogs(timeoutMs = 30000) {
 
 (async () => {
   console.log("=".repeat(60));
-  console.log("E2E login functional probe — backoffice.quorum.asistentepro.mx");
+  console.log("E2E login functional probe — backoffice.inecuni.com");
   console.log("=".repeat(60));
 
   const browser = await chromium.launch({ headless: true });

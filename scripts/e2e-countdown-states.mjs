@@ -12,7 +12,7 @@
  */
 import { chromium } from "playwright";
 
-const ORIGIN = "https://backoffice.quorum.asistentepro.mx";
+const ORIGIN = "https://backoffice.inecuni.com";
 
 function fmt(text) {
   return text.replace(/\s+/g, " ").trim();

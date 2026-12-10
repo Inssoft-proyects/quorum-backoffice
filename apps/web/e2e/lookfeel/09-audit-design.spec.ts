@@ -36,7 +36,7 @@ import { loginAs } from './helpers/login';
  *
  * Runs against the LIVE production URL (same pattern as
  * `06-marbetes-design.spec.ts` — the `baseURL` in
- * `playwright.config.ts` points at https://quorum.asistentepro.mx).
+ * `playwright.config.ts` points at https://backoffice.inecuni.com).
  */
 test.describe('T9 — audit design v2', () => {
   test('T9.1 page renders the 4 metric cards from the maquette', async ({ page }) => {

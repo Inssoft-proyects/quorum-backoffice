@@ -16,7 +16,7 @@ import { chromium } from "playwright";
 import { execSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 
-const ORIGIN = "https://backoffice.quorum.asistentepro.mx";
+const ORIGIN = "https://backoffice.inecuni.com";
 const USERNAME = "admin";
 const SCOPE = "login";
 

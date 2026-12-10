@@ -96,7 +96,7 @@ test.describe('T3 — visual consistency', () => {
 
     const report: StylesReport = {
       generatedAt: new Date().toISOString(),
-      baseUrl: 'https://quorum.asistentepro.mx',
+      baseUrl: 'https://backoffice.inecuni.com',
       screens: {},
       inconsistencies: [],
       hardcodedColorHits: [],
