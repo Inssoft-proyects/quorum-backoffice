@@ -59,6 +59,7 @@ import {
   ListDeviceRequestsFilter,
 } from '@quorum-backoffice/shared';
 import { AppError } from '../lib/errors';
+import { deviceRequestErrorHandler } from '../lib/contract-error-handler';
 import { hashMarbeteCode } from '../lib/marbete-code';
 import { hitRateLimit, type RedisLike } from '../lib/rate-limit';
 import {
@@ -167,6 +168,7 @@ export async function registerMfaDeviceRequestRoutes(app: FastifyInstance): Prom
   zApp.post(
     '/api/v1/mfa/device-requests',
     {
+      errorHandler: deviceRequestErrorHandler,
       schema: {
         body: CreateDeviceRequestBody,
         response: {
@@ -223,6 +225,7 @@ export async function registerMfaDeviceRequestRoutes(app: FastifyInstance): Prom
   zApp.get(
     '/api/v1/mfa/device-requests/:request_id',
     {
+      errorHandler: deviceRequestErrorHandler,
       schema: {
         params: RequestIdParams,
         querystring: DeviceRequestStateQuery,
@@ -313,6 +316,7 @@ export async function registerDeviceRequestAdminRoutes(app: FastifyInstance): Pr
     '/api/v1/mfa/device-requests/:request_id/approve',
     {
       preHandler: requireCapability('dispositivo.solicitud.decidir'),
+      errorHandler: deviceRequestErrorHandler,
       schema: {
         params: RequestIdParams,
         body: DeviceRequestApproveBody,
@@ -351,6 +355,7 @@ export async function registerDeviceRequestAdminRoutes(app: FastifyInstance): Pr
     '/api/v1/mfa/device-requests/:request_id/reject',
     {
       preHandler: requireCapability('dispositivo.solicitud.decidir'),
+      errorHandler: deviceRequestErrorHandler,
       schema: {
         params: RequestIdParams,
         body: DeviceRequestRejectBody,

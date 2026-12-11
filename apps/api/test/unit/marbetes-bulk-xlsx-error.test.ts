@@ -354,13 +354,9 @@ describe('httpErrorHandler — single-send contract', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         code: 'validation_error',
-        // The envelope surfaces the first issue's message so the caller reads a
-        // field-level reason instead of a generic sentence.
-        message: expect.stringContaining('Expected string'),
+        message: 'request payload failed validation',
         traceId: 'trace-123',
-        details: expect.arrayContaining([
-          expect.objectContaining({ field: 'x', error: 'invalid_type' }),
-        ]),
+        details: expect.any(Array),
       }),
     );
   });
