@@ -291,3 +291,18 @@ Evidencia final de la ejecución:
 - `npm test`: 38/38 suites, 454/454 tests (incluye `test/e2e/push-e2e.test.ts`, que levanta el portal real, el planner y un stub FCM).
 - `npm run test:integration` con las tres compuertas disposable: 23/23 suites, 259/259 tests, 0 skipped.
 - Smoke HTTP contra el servidor real: 201 con `expires_at` a 30 días y cola en `null`, 200 idempotente, `GET` con la forma exacta de S6, 404 por serial distinto, `401 deny.marbete_unknown` con el mensaje literal, 401 sin sesión en `/approve` y en la cola, `401 otp_required` con sesión sin `X-OTP-Code`.
+
+**L6 — release a producción (2026-12-11) y corrección de los 404 reportados por el equipo:**
+
+Diagnóstico: los 404 que reportó el equipo **no eran de nginx**. La API en producción ejecutaba el build del 2026-10-18, anterior a las rutas de device-requests y push, y su base de datos tenía aplicadas solo 23 de las 37 migraciones (faltaban 0024–0037, sin `device_requests` ni `device_request_events`). El vhost siempre enrutó `/api/` correctamente.
+
+Secuencia del release:
+1. Respaldo en el host: `apps/api/dist.rollback-20261211-184304`, `apps/api/src.rollback-20261211-184304`, `packages/shared/dist.rollback-20261211-184304`.
+2. Migraciones aplicadas con el runner real (`scripts/migrate.ts`) dentro del pod: `applied: 14, skipped: 23`. Antes se ensayaron sobre un clon de la base de producción (`quorum_backoffice_rehearsal`) con los datos reales: las 14 aplican limpio y el esquema resultante es el del contrato (`expires_at` NOT NULL, enum con `expired`, `user_role` con `prefectura`, índice único `pending|approved`, `device_request_events` con `from_status`/`to_status`).
+3. Dependencia faltante resuelta: `qrcode` (nuevo en `main`, importado por `enrollment-qr-service`) no estaba en el `node_modules` del host; se copiaron `qrcode@1.5.4` y `dijkstrajs@1.0.3` (versiones del lock) y se verificó que `QRCode.toString` resuelve y renderiza desde el host. Sin eso el pod no habría arrancado.
+4. Build publicado: `npm run build` de `shared` y `api` en el worktree (nunca dentro de la ruta servida), `rsync` del `dist` al hostPath y `rollout restart` del deployment. El `tsconfig.tsbuildinfo` incremental hubo que borrarse: `tsc` creía que no había nada que recompilar y dejaba el `dist` vacío.
+5. Verificación en producción: el pod sirve 46 rutas (5 del contrato), `POST /api/v1/mfa/device-requests` → 201 con `expires_at` a 30 días y cola en `null`, repetido → 200 idempotente, `GET` → 200 con la forma exacta de S6, serial distinto → 404 `deny.request_unknown`, marbete desconocido → 401 `deny.marbete_unknown`, sin `brand` → 400 `validation_error` con `details[{field,error}]`, `PUT/DELETE /api/v1/push/installations/{id}` → 401 `unauthorized`. El artefacto de verificación (una fila `pending`) se borró de la base al terminar.
+
+**Defecto de seguridad encontrado y corregido durante el release (preexistente, no introducido por este trabajo):** el encabezado `x-test-actor` autenticaba a cualquier llamador como `admin` sin ninguna condición de entorno, y el vhost lo expone públicamente. Ya estaba en el build de octubre (commit `4afdd0c`), pero las superficies nuevas de decisión (`/approve`, `/reject`) quedaban bajo ese bypass. Ahora el shim exige la bandera explícita `AUTH_TEST_ACTOR_ENABLED` y se ignora siempre que `NODE_ENV=production`; las suites de integración lo siguen usando porque corren fuera de producción. Verificado en producción: la cola responde 401 con el encabezado.
+
+**Rollback disponible:** restaurar `dist.rollback-20261211-184304` (y `src.rollback-…`) en el hostPath y hacer `rollout restart`. Las migraciones son aditivas (nuevas tablas, columnas y valores de enum), por lo que no requieren rollback de datos.
