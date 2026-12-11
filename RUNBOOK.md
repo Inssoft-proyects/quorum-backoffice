@@ -343,9 +343,9 @@ Content-Type: application/json
 
 ### MFA device-request queue
 
-Students request device authorization through `POST /api/v1/mfa/device-requests`; an administrator reviews the queue with `GET /api/v1/mfa/device-requests` and decides via `POST /api/v1/mfa/device-requests/{request_id}/decision`. Decisions require a session, the `admin` role, and a single-use OTP with scope `device_request.decide`. If quorum-otp runs in `enforce` scope mode, add `device_request.decide` to the allowed scopes for the `quorum-backoffice` service identity.
+Students request device authorization through `POST /api/v1/mfa/device-requests`; an administrator reviews the queue with `GET /api/v1/mfa/device-requests` and decides via `POST /api/v1/mfa/device-requests/{request_id}/approve` or `.../reject` (the legacy single-route `/decision` is gone). Decisions require a session, the `dispositivo.solicitud.decidir` **capability** (`admin` and `prefectura` roles), and a single-use OTP with scope `device_request.decide`. If quorum-otp runs in `enforce` scope mode, add `device_request.decide` to the allowed scopes for the `quorum-backoffice` service identity. Approval runs in one transaction: the device enters the allowlist, is bound to the student as the current `device_assignments` delivery, and the transition lands in `device_request_events`. The contract is published at `https://backoffice.inecuni.com/device-requests/`.
 
-The student-facing rate limit has two Redis budgets with **separate maxima**, controlled by `DEVICE_REQUEST_RATE_LIMIT_MAX` (default `5`, per marbete), `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` (default `200`, per client IP) and `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` (default `3600` seconds). One budget is keyed by the SHA-256 marbete-code hash and the other by client IP.
+The student-facing rate limit has two Redis budgets with **separate maxima**, controlled by `DEVICE_REQUEST_RATE_LIMIT_MAX` (default `5`, per **device serial**), `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` (default `20`, per client IP), `DEVICE_REQUEST_RATE_LIMIT_WINDOW_SECONDS` (default `60` seconds) and `DEVICE_REQUEST_STATE_RATE_LIMIT_MAX` (default `60` reads per minute per IP for `GET /mfa/device-requests/{id}`). Exceeding a budget answers `429 rate_limited` with `Retry-After`.
 
 The per-IP maximum must stay an order of magnitude above the per-marbete one: a classroom full of students shares a single NAT address, so a tight IP budget would answer `429 rate_limited` to the sixth student of the morning. Raise `DEVICE_REQUEST_RATE_LIMIT_IP_MAX` before lowering it.
 
@@ -384,6 +384,8 @@ only to review drift and is never deployed.
 | MFA               | `https://backoffice.inecuni.com/mfa/`               | `…/mfa/openapi.yaml`               | `mfa.openapi.yaml`                | `/opt/quorum-backoffice/docs/mfa/`               |
 | Cursos            | `https://backoffice.inecuni.com/cursos/`            | `…/cursos/openapi.yaml`            | `cursos.openapi.yaml`             | `/opt/quorum-backoffice/docs/cursos/`            |
 | Device enrollment | `https://backoffice.inecuni.com/device-enrollment/` | `…/device-enrollment/openapi.yaml` | `device-enrollments.openapi.yaml` | `/opt/quorum-backoffice/docs/device-enrollment/` |
+| Device requests   | `https://backoffice.inecuni.com/device-requests/`    | `…/device-requests/openapi.yaml`   | `device-requests.openapi.yaml`    | `/opt/quorum-backoffice/docs/device-requests/`   |
+| Push              | `https://backoffice.inecuni.com/push/`               | `…/push/openapi.yaml`              | `push.openapi.yaml`               | `/opt/quorum-backoffice/docs/push/`              |
 
 Publishing a surface has TWO parts, and skipping the second is why a new surface answers 404 while the
 vhost is healthy:
@@ -414,8 +416,11 @@ headers (`application/octet-stream` from the mime table, then `application/yaml`
 that is the existing behaviour of the MFA and Cursos surfaces too, not a regression.
 
 > The API also serves its own Swagger UI at `/docs` (with `/docs/json` and `/docs/yaml`) whenever
-> `NODE_ENV != test`. That is the only endpoint covering all 53 operations at once; the static specs
-> are per surface.
+> `NODE_ENV != test`, but it is **not published through nginx** and must not be: it renders the running
+> build, so it drifts from the repository and cannot be reviewed or versioned. Publishing a contract
+> means exactly the two steps above — a versioned spec in `apps/api/docs/openapi/` served as
+> `/opt/quorum-backoffice/docs/<surface>/openapi.yaml`, plus its `location` blocks. Regenerate the
+> per-surface specs with `npm run openapi:surfaces --workspace @quorum-backoffice/api`.
 >
 > **Historical verification note:** the legacy alias did not resolve from the development host when this earlier table was checked. Current live verification confirms `backoffice.inecuni.com` answers 302 without redirecting to a legacy host.
 

@@ -21,7 +21,8 @@
     "migrate": "tsx scripts/migrate.ts",
     "seed:e2e": "tsx scripts/seed-e2e-users.ts",
     "generate:bulk-template": "tsx scripts/generate-bulk-template.ts",
-    "openapi:dump": "tsx scripts/dump-openapi.ts"
+    "openapi:dump": "tsx scripts/dump-openapi.ts",
+    "openapi:surfaces": "tsx scripts/generate-surface-specs.ts"
   },
   "dependencies": {
     "@fastify/cookie": "^11.0.2",
