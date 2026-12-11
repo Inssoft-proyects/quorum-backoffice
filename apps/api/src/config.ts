@@ -55,6 +55,12 @@ const ConfigSchema = z.object({
 
   AUTH_COOKIE_NAME: z.string().default('sid'),
   AUTH_COOKIE_SECURE: z.coerce.boolean().default(true),
+  // Opt-in for the `x-test-actor` authentication bypass used by the
+  // integration suites. It grants the `admin` role to whoever sends the
+  // header, so it stays OFF unless a deployment explicitly enables it
+  // (the plugin also keeps it off whenever NODE_ENV is not `test`-like,
+  // i.e. never in production).
+  AUTH_TEST_ACTOR_ENABLED: z.coerce.boolean().default(false),
   AUTH_LOGIN_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   AUTH_LOGIN_WINDOW_SECONDS: z.coerce.number().int().positive().default(900),
 
