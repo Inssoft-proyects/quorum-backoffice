@@ -552,6 +552,24 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     requestIds.push((created.json() as { request_id: string }).request_id);
   });
 
+  it('keeps a single live request when two differently-cased creates race', async () => {
+    const serial = 'SN-DEVICE-REQUEST-RACE-CASE';
+
+    // The reads compare normalized serials while the unique index is
+    // case-sensitive; the per-serial transaction lock has to serialize these so
+    // one physical device cannot end up with two live requests.
+    const [a, b] = await Promise.all([post(CODE, serial), post(CODE, `  ${serial.toLowerCase()} `)]);
+    const bodies = [a.json(), b.json()] as { request_id: string }[];
+    expect(bodies[0]!.request_id).toBe(bodies[1]!.request_id);
+    requestIds.push(bodies[0]!.request_id);
+
+    const rows = await pool.query(
+      'SELECT 1 FROM device_requests WHERE lower(btrim(serial_number)) = lower($1)',
+      [serial],
+    );
+    expect(rows.rowCount).toBe(1);
+  });
+
   it('requires the operator OTP to decide', async () => {
     const created = await post(CODE, 'SN-DEVICE-REQUEST-NO-OTP');
     const id = (created.json() as { request_id: string }).request_id;

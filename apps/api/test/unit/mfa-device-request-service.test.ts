@@ -94,6 +94,7 @@ function build(overrides: BuildOverrides = {}) {
 
   const repo: DeviceRequestRepoLike = {
     findPendingBySerial: jest.fn(async () => pending),
+    lockSerial: jest.fn(async () => undefined),
     expireStalePending: jest.fn(async () => overrides.stale ?? []),
     insert: jest.fn(async (args) => {
       inserts.push(args);
@@ -343,6 +344,25 @@ describe('MfaDeviceRequestService.create', () => {
       assignment: { id: 3, marbete_id: 7, student_id: 9 },
       pending: row({ marbete_id: 7 }),
       decideReturnsNull: true,
+    });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'pending',
+      created: false,
+    });
+  });
+
+  it('never answers another marbete\u2019s approval after a lost decision race', async () => {
+    // The fallback must be scoped to this marbete: reading any approved row of
+    // the serial could hand this student another student's request.
+    const b = build({
+      device: activeDevice(),
+      assignment: { id: 3, marbete_id: 7, student_id: 9 },
+      pending: row({ marbete_id: 7 }),
+      decideReturnsNull: true,
+      approved: row({ status: 'approved', marbete_id: 99, student_id: 999 }),
+      approvedForMarbete: null,
     });
 
     await expect(b.service.create(input)).resolves.toMatchObject({

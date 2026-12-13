@@ -393,6 +393,22 @@ export class PgDeviceRequestRepo {
     return r.rows[0] ?? null;
   }
 
+  /**
+   * Serialize every create for the same physical device inside the caller's
+   * transaction.
+   *
+   * The reads above compare normalized serials, but the partial unique index is
+   * case-sensitive, so two concurrent creates for `SN-1` and ` sn-1 ` could both
+   * observe no live row and insert one each. Holding this lock for the whole
+   * transaction makes the second caller read the first one's committed row, so
+   * one physical device can never end up with two live requests.
+   */
+  async lockSerial(serialNumber: string): Promise<void> {
+    await this.client.query('SELECT pg_advisory_xact_lock(hashtext(lower(btrim($1))))', [
+      serialNumber,
+    ]);
+  }
+
   /** The current (`entregado`) assignment of a device, if it has one. */
   async findCurrentAssignment(dispositivoId: number): Promise<{
     id: number;

@@ -105,6 +105,7 @@ export interface DeviceRequestRepoLike {
   expireStalePending(serialNumber: string): Promise<DeviceRequestRow[]>;
   insert(args: DeviceRequestInsertArgs): Promise<DeviceRequestRow | null>;
   decide(args: DeviceRequestDecisionArgs): Promise<DeviceRequestRow | null>;
+  lockSerial(serialNumber: string): Promise<void>;
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
   findApprovedBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
   findLatestApprovedBySerial(
@@ -256,6 +257,11 @@ export class MfaDeviceRequestService {
       const repo = this.repoFactory(client);
       const lookup = this.lookupFactory(client);
 
+      // One physical device, one create at a time: the reads compare normalized
+      // serials while the unique index is case-sensitive, so without this lock
+      // two concurrent callers could each insert a live row.
+      await repo.lockSerial(input.serialNumber);
+
       // (2) Resolve the marbete.
       const marbete = await lookup.findMarbeteByCodeHash(codeHash);
       if (!marbete || marbete.status !== 'active' || marbete.deleted_at !== null) {
@@ -357,12 +363,12 @@ export class MfaDeviceRequestService {
 
           // Concurrency: nothing was written because another caller got there
           // first (the `decide` compare-and-set lost, or a concurrent insert held
-          // the serial). Answer the winner when it was an approval; otherwise
-          // fall through so the ordinary pending path answers — a rejected or
-          // expired request entitles this student to a fresh one (S11.6), and a
-          // lost insert race is settled by step (7)'s winner lookup. This used
-          // to be an `internal_error` 500.
-          const raced = await repo.findApprovedBySerial(input.serialNumber);
+          // the serial). Answer the winner only when it was an approval FOR THIS
+          // MARBETE — reading any approved row of the serial could hand this
+          // student another student's request. Otherwise fall through so the
+          // ordinary pending path answers: a rejected or expired request entitles
+          // this student to a fresh one (S11.6). This used to be a 500.
+          const raced = await repo.findLatestApprovedBySerial(input.serialNumber, marbete.id);
           if (raced) {
             await this.auditCreate(client, raced, 'already_authorized', meta, marbete.public_uid);
             return this.approvedResult(raced);
