@@ -56,6 +56,9 @@ export async function registerDispositivosRoutes(app: FastifyInstance): Promise<
       pool: app.pg as unknown as import('pg').Pool,
       log: app.log,
       otp,
+      // Reactivating a device may decide the pending request of its serial, so
+      // it must run inside one transaction like any other decision.
+      tx: app.pg.tx,
     });
 
   app.get('/api/v1/dispositivos', { preHandler: requireSession() }, async (req) => {

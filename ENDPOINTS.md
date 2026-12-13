@@ -39,7 +39,7 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/dispositivos`                 | Admin + OTP | Create device.                    |
 | PATCH  | `/api/v1/dispositivos/{id}`            | Admin + OTP | Update device.                    |
 | DELETE | `/api/v1/dispositivos/{id}`            | Admin + OTP | Revoke device.                    |
-| POST   | `/api/v1/dispositivos/{id}/reactivate` | Admin + OTP | Reactivate device.                |
+| POST   | `/api/v1/dispositivos/{id}/reactivate` | Admin + OTP | Reactivate device; approves a live pending request for its serial. |
 | GET    | `/api/v1/students`                     | Session     | Read student details.             |
 | GET    | `/api/v1/matriculas`                   | Session     | List matriculas.                  |
 | GET    | `/api/v1/matriculas/counters`          | Session     | Read matricula counters.          |

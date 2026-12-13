@@ -218,12 +218,18 @@ export class DeviceRequestAdminService {
     actor: string,
     meta: DeviceRequestAdminMeta = {},
   ): Promise<DeviceRequestDecisionResult> {
-    return this.decide('approve', requestId, {
-      rejectReason: null,
-      rejectComment: null,
-      comment: input.comment ?? null,
-      otpCode: input.otpCode,
-    }, actor, meta);
+    return this.decide(
+      'approve',
+      requestId,
+      {
+        rejectReason: null,
+        rejectComment: null,
+        comment: input.comment ?? null,
+        otpCode: input.otpCode,
+      },
+      actor,
+      meta,
+    );
   }
 
   /** Reject a pending (or already rejected) request. */
@@ -233,12 +239,18 @@ export class DeviceRequestAdminService {
     actor: string,
     meta: DeviceRequestAdminMeta = {},
   ): Promise<DeviceRequestDecisionResult> {
-    return this.decide('reject', requestId, {
-      rejectReason: input.rejectReason,
-      rejectComment: input.rejectComment ?? null,
-      comment: input.rejectComment ?? null,
-      otpCode: input.otpCode,
-    }, actor, meta);
+    return this.decide(
+      'reject',
+      requestId,
+      {
+        rejectReason: input.rejectReason,
+        rejectComment: input.rejectComment ?? null,
+        comment: input.rejectComment ?? null,
+        otpCode: input.otpCode,
+      },
+      actor,
+      meta,
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -264,89 +276,129 @@ export class DeviceRequestAdminService {
       return this.toDecisionResult(existing, existing.device_id);
     }
     if (existing.status !== 'pending') {
-      throw new AppError(
-        'deny.request_already_decided',
-        'La solicitud ya fue decidida.',
-        409,
-        { status: existing.status },
-      );
+      throw new AppError('deny.request_already_decided', 'La solicitud ya fue decidida.', 409, {
+        status: existing.status,
+      });
     }
 
     // The operator OTP is verified BEFORE the transaction opens: it is a
     // network call to quorum-otp and must not hold a database transaction.
     const otpId = await this.verifyOtp(actor, input.otpCode);
 
-    return this.tx(async (client) => {
-      const txRepo = this.repoFactory(client);
-      let dispositivoId: number | null = null;
+    return this.tx((client) =>
+      this.applyDecisionInTx(client, decision, existing, input, actor, otpId, meta),
+    );
+  }
 
-      if (decision === 'approve') {
-        dispositivoId = await this.promoteDevice(client, existing, actor);
-        const assignment = await txRepo.assignDevice({
-          dispositivoId,
-          marbeteId: existing.marbete_id,
-          studentId: existing.student_id,
-          actor,
-        });
-        if (!assignment || assignment.marbete_id !== existing.marbete_id) {
-          throw new AppError(
-            'deny.device_already_bound',
-            DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
-            409,
-          );
-        }
-      }
-
-      const decided = await txRepo.decide({
-        requestId,
-        decision,
-        decidedBy: actor,
-        rejectReason: decision === 'reject' ? input.rejectReason : null,
-        rejectComment: decision === 'reject' ? input.rejectComment : null,
-        dispositivoId,
+  /**
+   * The transactional half of a decision, without re-verifying the OTP.
+   *
+   * `DispositivosService.reactivate` uses it: reactivating a device in the
+   * backoffice IS the operator decision for the pending request of that serial,
+   * so both surfaces write the same rows (allowlist, binding, request, event
+   * and audit) instead of one of them silently leaving the request pending.
+   */
+  async approvePendingInTx(args: {
+    client: pg.PoolClient;
+    request: DeviceRequestRow;
+    actor: string;
+    otpId: string;
+    comment: string | null;
+    meta: DeviceRequestAdminMeta;
+  }): Promise<DeviceRequestDecisionResult> {
+    if (args.request.status !== 'pending') {
+      throw new AppError('deny.request_already_decided', 'La solicitud ya fue decidida.', 409, {
+        status: args.request.status,
       });
-      if (!decided) {
-        // Lost the compare-and-set: another operator decided first, or the
-        // request expired while this one was open. Re-read to report the real
-        // state instead of guessing.
-        const current = await txRepo.findByRequestId(requestId);
-        if (current && current.status === wanted) {
-          return this.toDecisionResult(current, current.device_id);
-        }
+    }
+    return this.applyDecisionInTx(
+      args.client,
+      'approve',
+      args.request,
+      { rejectReason: null, rejectComment: null, comment: args.comment, otpCode: undefined },
+      args.actor,
+      args.otpId,
+      args.meta,
+    );
+  }
+
+  private async applyDecisionInTx(
+    client: pg.PoolClient,
+    decision: 'approve' | 'reject',
+    existing: DeviceRequestRow,
+    input: DeviceRequestDecisionInput,
+    actor: string,
+    otpId: string,
+    meta: DeviceRequestAdminMeta,
+  ): Promise<DeviceRequestDecisionResult> {
+    const requestId = existing.request_id;
+    const wanted: 'approved' | 'rejected' = decision === 'approve' ? 'approved' : 'rejected';
+    const txRepo = this.repoFactory(client);
+    let dispositivoId: number | null = null;
+
+    if (decision === 'approve') {
+      dispositivoId = await this.promoteDevice(client, existing, actor);
+      const assignment = await txRepo.assignDevice({
+        dispositivoId,
+        marbeteId: existing.marbete_id,
+        studentId: existing.student_id,
+        actor,
+      });
+      if (!assignment || assignment.marbete_id !== existing.marbete_id) {
         throw new AppError(
-          'deny.request_already_decided',
-          'La solicitud ya fue decidida.',
+          'deny.device_already_bound',
+          DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
           409,
-          { status: current?.status ?? 'expired' },
         );
       }
+    }
 
-      await txRepo.insertEvent({
-        requestId: decided.request_id,
-        fromStatus: 'pending',
-        toStatus: wanted,
-        actorId: actor,
-        comment: input.comment,
-      });
-
-      const audit = new AuditService(client as unknown as pg.Pool);
-      await audit.write({
-        actorId: actor,
-        action: decision === 'approve' ? 'device_request.approve' : 'device_request.reject',
-        entityType: 'device_request',
-        entityId: decided.request_id,
-        afterJson: {
-          status: decided.status,
-          dispositivo_id: dispositivoId,
-          reject_reason: decided.reject_reason,
-        },
-        otpId,
-        ip: meta.ip ?? null,
-        userAgent: meta.userAgent ?? null,
-      });
-
-      return this.toDecisionResult(decided, dispositivoId);
+    const decided = await txRepo.decide({
+      requestId,
+      decision,
+      decidedBy: actor,
+      rejectReason: decision === 'reject' ? input.rejectReason : null,
+      rejectComment: decision === 'reject' ? input.rejectComment : null,
+      dispositivoId,
     });
+    if (!decided) {
+      // Lost the compare-and-set: another operator decided first, or the
+      // request expired while this one was open. Re-read to report the real
+      // state instead of guessing.
+      const current = await txRepo.findByRequestId(requestId);
+      if (current && current.status === wanted) {
+        return this.toDecisionResult(current, current.device_id);
+      }
+      throw new AppError('deny.request_already_decided', 'La solicitud ya fue decidida.', 409, {
+        status: current?.status ?? 'expired',
+      });
+    }
+
+    await txRepo.insertEvent({
+      requestId: decided.request_id,
+      fromStatus: 'pending',
+      toStatus: wanted,
+      actorId: actor,
+      comment: input.comment,
+    });
+
+    const audit = new AuditService(client as unknown as pg.Pool);
+    await audit.write({
+      actorId: actor,
+      action: decision === 'approve' ? 'device_request.approve' : 'device_request.reject',
+      entityType: 'device_request',
+      entityId: decided.request_id,
+      afterJson: {
+        status: decided.status,
+        dispositivo_id: dispositivoId,
+        reject_reason: decided.reject_reason,
+      },
+      otpId,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
+
+    return this.toDecisionResult(decided, dispositivoId);
   }
 
   private toDecisionResult(

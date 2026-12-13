@@ -163,6 +163,8 @@ La cola de operador se consulta con `GET /api/v1/mfa/device-requests` (sesión +
 
 La cola de solicitudes pendientes es global y FIFO, ordenada por `(requested_at, id)`. En v1 los campos `queue_ahead` y `queue_total` se devuelven siempre en `null`; la app oculta la barra de progreso cuando son `null`.
 
+Reactivar el dispositivo en el backoffice (`POST /api/v1/dispositivos/{id}/reactivate`, Admin + OTP scope `dispositivo.reactivate`) **es también la decisión del operador**: si el serial tiene una solicitud `pending` vigente, la misma transacción la marca `approved` con el `decided_by` del operador, escribe el vínculo `entregado` en `device_assignments`, registra el evento con el comentario «Approved while reactivating the device in the backoffice.» y ambas auditorías (`dispositivo.reactivate` y `device_request.approve`) con el mismo `otpId`. No hay que aprobar la solicitud por separado. Si el dispositivo está entregado con **otro** marbete, la reactivación falla con `409 deny.device_already_bound` y no persiste nada: la solicitud sigue `pending` y el dispositivo sigue `revoked`. Sin solicitud pendiente, el comportamiento es el anterior: solo se restablecen `status`, `revoked_at` y `revoked_reason`, y una solicitud ya vencida se lee como `expired` en lugar de aprobarse.
+
 ## 9. Resumen de endpoints
 
 | Método | Endpoint | Auth | Propósito |

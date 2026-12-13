@@ -9,8 +9,13 @@ import type pg from 'pg';
 import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../lib/errors';
 import { PgDispositivoRepo } from '../repositories/pg-dispositivos';
+import { PgDeviceRequestRepo, type DeviceRequestRow } from '../repositories/pg-device-requests';
 import { OtpClient } from './otp-client';
 import { AuditService } from './audit-service';
+import {
+  DeviceRequestAdminService,
+  type DeviceRequestAdminMeta,
+} from './device-request-admin-service';
 import type {
   CreateDispositivoRequest,
   DeleteDispositivoRequest,
@@ -29,7 +34,33 @@ interface ServiceDeps {
   pool: pg.Pool;
   log: FastifyBaseLogger;
   otp: OtpClient;
+  /** Transaction runner. Defaults to a local BEGIN/COMMIT on the pool. */
+  tx?: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
+  /** Decision collaborator. Defaults to the real admin service. */
+  pendingRequestDecider?: PendingRequestDecider;
 }
+
+/**
+ * The narrow decision surface `reactivate` needs. `DeviceRequestAdminService`
+ * satisfies it; tests can substitute it.
+ */
+interface PendingRequestDecider {
+  approvePendingInTx(args: {
+    client: pg.PoolClient;
+    request: DeviceRequestRow;
+    actor: string;
+    otpId: string;
+    comment: string | null;
+    meta: DeviceRequestAdminMeta;
+  }): Promise<{ requestId: string; dispositivoId: number | null }>;
+}
+
+/**
+ * Recorded in `device_request_events` when the approval came from reactivating
+ * the device instead of from the request queue, so the trail says how it was
+ * decided and not only who decided it.
+ */
+const REACTIVATION_APPROVAL_COMMENT = 'Approved while reactivating the device in the backoffice.';
 
 const DESTRUCTIVE_ACTIONS = new Set([
   'dispositivo.create',
@@ -42,11 +73,48 @@ export class DispositivosService {
   private readonly repo: PgDispositivoRepo;
   private readonly otp: OtpClient;
   private readonly log: FastifyBaseLogger;
+  private readonly tx: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
+  private readonly decider: PendingRequestDecider;
 
   constructor(private readonly deps: ServiceDeps) {
     this.repo = new PgDispositivoRepo(deps.pool);
     this.otp = deps.otp;
     this.log = deps.log;
+    this.tx = deps.tx ?? ((fn) => this.runLocalTx(fn));
+    this.decider =
+      deps.pendingRequestDecider ??
+      new DeviceRequestAdminService({
+        pool: deps.pool,
+        tx: this.tx,
+        log: deps.log,
+        otp: deps.otp,
+      });
+  }
+
+  /**
+   * Fallback transaction runner for callers that do not pass the app's own
+   * helper (device-enrollment-service builds this service with pool, log and
+   * otp only). The reactivation must stay atomic either way.
+   */
+  private async runLocalTx<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const pool = this.deps.pool as unknown as { connect?: pg.Pool['connect'] };
+    if (typeof pool.connect !== 'function') {
+      throw new AppError('internal_error', 'No se pudo procesar la solicitud.', 500, {
+        reason: 'transaction_runner_missing',
+      });
+    }
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await fn(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   /**
@@ -220,7 +288,8 @@ export class DispositivosService {
 
     const existing = await this.repo.findById(id);
     if (!existing) throw AppError.notFound(`dispositivo ${id} not found`);
-    if (existing.status === 'revoked') throw AppError.conflict('cannot update a revoked dispositivo');
+    if (existing.status === 'revoked')
+      throw AppError.conflict('cannot update a revoked dispositivo');
 
     const before = this.repo.toResponse(existing);
     const updated = await this.repo.update(id, { brand: req.brand, model: req.model });
@@ -277,7 +346,15 @@ export class DispositivosService {
    * Logical-delete model: un-revoke a revoked device back to `active`.
    * Bodyless (mirrors `unassign`): the device id alone identifies the row.
    * Rejects a no-op with 409 so admins cannot burn an OTP without a state
-   * change. Only `status`/`revoked_at`/`revoked_reason` are flipped.
+   * change.
+   *
+   * Reactivating a device IS the operator decision for a live pending request
+   * of that serial: the student asked for exactly this, and leaving the request
+   * `pending` while the device already authorizes MFA is a state the app can
+   * never resolve. The whole action is one transaction — allowlist entry,
+   * marbete binding, `approved` request, event and audit — and it rolls back
+   * entirely (for example when the device is still delivered with another
+   * marbete) so no half-done pair is ever persisted.
    */
   async reactivate(
     actor: string,
@@ -292,22 +369,64 @@ export class DispositivosService {
     if (existing.status === 'active') throw AppError.conflict('dispositivo is already active');
 
     const before = this.repo.toResponse(existing);
-    const row = await this.repo.reactivate(id, {});
-    if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
 
-    const audit = new AuditService(this.deps.pool);
+    const outcome = await this.tx(async (client) => {
+      const repo = new PgDispositivoRepo(client);
+      const pending = await new PgDeviceRequestRepo(client).findPendingBySerial(
+        existing.serial_number,
+      );
+
+      if (pending) {
+        const decision = await this.decider.approvePendingInTx({
+          client,
+          request: pending,
+          actor,
+          otpId: otpResult.otpId,
+          comment: REACTIVATION_APPROVAL_COMMENT,
+          meta,
+        });
+        const row =
+          decision.dispositivoId === null ? null : await repo.findById(decision.dispositivoId);
+        if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
+        await this.writeReactivateAudit(client, actor, otpResult.otpId, before, row, meta);
+        return { row, decidedRequestId: decision.requestId };
+      }
+
+      const row = await repo.reactivate(id, {});
+      if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
+      await this.writeReactivateAudit(client, actor, otpResult.otpId, before, row, meta);
+      return { row, decidedRequestId: null };
+    });
+
+    if (outcome.decidedRequestId) {
+      this.log.info(
+        { actor, dispositivoId: id, requestId: outcome.decidedRequestId },
+        'dispositivo_reactivate_decided_pending_request',
+      );
+    }
+    return this.toDetail(outcome.row);
+  }
+
+  private async writeReactivateAudit(
+    client: pg.PoolClient,
+    actor: string,
+    otpId: string,
+    before: DispositivoDetailResponse,
+    after: import('../repositories/pg-dispositivos').DispositivoRow,
+    meta: RequestMeta,
+  ): Promise<void> {
+    const audit = new AuditService(client as unknown as pg.Pool);
     await audit.write({
       actorId: actor,
       action: 'dispositivo.reactivate',
       entityType: 'dispositivo',
-      entityId: String(row.id),
+      entityId: String(after.id),
       beforeJson: before,
-      afterJson: this.repo.toResponse(row),
-      otpId: otpResult.otpId,
+      afterJson: this.repo.toResponse(after),
+      otpId,
       ip: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
     });
-    return this.toDetail(row);
   }
 
   private toDetail(
