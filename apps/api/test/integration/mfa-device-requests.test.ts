@@ -501,6 +501,57 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(device.rows[0]!.revoked_at).toBeNull();
   });
 
+  it('answers the live pending request for a registered device that belongs to no student', async () => {
+    const serial = 'SN-DEVICE-REQUEST-ENROLLED';
+
+    // Production order: the student asked first (pending), and the device only
+    // became `active` afterwards — the enrollment/registro flow registers it
+    // without an owner (no `entregado` assignment, no approved request).
+    const first = await post(CODE, serial);
+    expect(first.statusCode).toBe(201);
+    const id = (first.json() as { request_id: string }).request_id;
+    requestIds.push(id);
+
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, brand, model, status, created_by, revoked_at)
+       VALUES ($1, 'lge', 'LM-Q720', 'active', 'seed', NULL)`,
+      [serial],
+    );
+
+    // Regression: this POST used to answer `500 internal_error` because the
+    // `approved` insert collided with the live `pending` row through the partial
+    // unique index and the follow-up lookup only searched for approved.
+    const second = await post(CODE, serial);
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ request_id: id, status: 'pending' });
+
+    // No second live row was created, and nothing got auto-approved: the device
+    // belongs to no student, so an administrator still has to decide it.
+    const rows = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE serial_number = $1',
+      [serial],
+    );
+    expect(rows.rowCount).toBe(1);
+    expect(rows.rows[0]!.status).toBe('pending');
+  });
+
+  it('does not auto-approve a registered device that belongs to no student', async () => {
+    const serial = 'SN-DEVICE-REQUEST-UNOWNED';
+    // Enrollment/registro registers the device as `active` without an owner. A
+    // POST used to answer 200 `approved`, marking the device as authorized for
+    // whichever student submitted the serial.
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, brand, model, status, created_by, revoked_at)
+       VALUES ($1, 'lge', 'LM-Q720', 'active', 'seed', NULL)`,
+      [serial],
+    );
+
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ status: 'pending' });
+    requestIds.push((created.json() as { request_id: string }).request_id);
+  });
+
   it('requires the operator OTP to decide', async () => {
     const created = await post(CODE, 'SN-DEVICE-REQUEST-NO-OTP');
     const id = (created.json() as { request_id: string }).request_id;
@@ -511,5 +562,60 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(withoutOtp.json()).toMatchObject({ code: 'otp_required' });
 
     expect((await decide(id, 'approve')).statusCode).toBe(200);
+  });
+
+  it('answers the same live request when the serial casing and padding differ', async () => {
+    const serial = 'SN-DEVICE-REQUEST-CASE';
+    const first = await post(CODE, serial);
+    expect(first.statusCode).toBe(201);
+    const id = (first.json() as { request_id: string }).request_id;
+    requestIds.push(id);
+
+    // Serials are persisted exactly as received and nothing normalizes them on
+    // write, so the create and state reads compare normalized forms instead of
+    // creating a second live row for the same physical device.
+    const second = await post(CODE, `  ${serial.toLowerCase()} `);
+    expect(second.statusCode).toBe(200);
+    expect(second.json()).toMatchObject({ request_id: id, status: 'pending' });
+
+    expect((await get(id, serial.toLowerCase())).statusCode).toBe(200);
+
+    const rows = await pool.query(
+      'SELECT 1 FROM device_requests WHERE lower(btrim(serial_number)) = lower($1)',
+      [serial],
+    );
+    expect(rows.rowCount).toBe(1);
+  });
+
+  it('completes the alta of a registered device with no owner once an admin approves', async () => {
+    const serial = 'SN-DEVICE-REQUEST-ALTA';
+    // Enrollment/registro registers the device as `active` and writes no owner.
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, brand, model, status, created_by, revoked_at)
+       VALUES ($1, 'lge', 'LM-Q720', 'active', 'seed', NULL)`,
+      [serial],
+    );
+
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    const id = (created.json() as { request_id: string }).request_id;
+    requestIds.push(id);
+    expect((await get(id, serial)).json()).toMatchObject({ status: 'pending' });
+
+    const approved = await decide(id, 'approve');
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'approved' });
+
+    // The student's own read reports the decision, and the registered device is
+    // now bound to the student through the marbete.
+    expect((await get(id, serial)).json()).toMatchObject({ status: 'approved' });
+    const assignment = await pool.query<{ student_id: number | null }>(
+      `SELECT a.student_id FROM device_assignments a
+         JOIN dispositivos d ON d.id = a.dispositivo_id
+        WHERE d.serial_number = $1 AND a.estado = 'entregado'`,
+      [serial],
+    );
+    expect(assignment.rowCount).toBe(1);
+    expect(assignment.rows[0]!.student_id).not.toBeNull();
   });
 });

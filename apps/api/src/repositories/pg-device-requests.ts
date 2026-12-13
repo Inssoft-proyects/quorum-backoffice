@@ -54,6 +54,22 @@ const ROW_COLUMNS = `
   dr.reject_comment,
   dr.device_id`;
 
+/**
+ * How a serial is compared in this repository.
+ *
+ * Nothing in the pipeline normalizes serials on write: `dispositivos`,
+ * `device_enrollment_devices` and `device_requests` all store whatever the
+ * caller sent. An exact `serial_number = $1` therefore misses the same physical
+ * device when the casing or the surrounding whitespace differs between the two
+ * flows, which is how an administrator reactivation failed to find the student's
+ * pending request. Every read here compares normalized forms instead.
+ *
+ * The partial unique index stays case-sensitive, so a genuine race between two
+ * differently-cased creates for one serial is still possible; the create path
+ * relies on these reads to keep a single live row in practice.
+ */
+const SERIAL_MATCH = 'lower(btrim(dr.serial_number)) = lower(btrim($1))';
+
 // ---------------------------------------------------------------------------
 // Row types
 // ---------------------------------------------------------------------------
@@ -147,7 +163,7 @@ export class PgDeviceRequestRepo {
     const r = await this.client.query<DeviceRequestRow>(
       `SELECT ${ROW_COLUMNS}
          FROM device_requests dr
-        WHERE dr.serial_number = $1
+        WHERE ${SERIAL_MATCH}
           AND dr.status = 'pending'
           AND dr.expires_at > now()
         ORDER BY dr.requested_at ASC, dr.id ASC
@@ -168,7 +184,7 @@ export class PgDeviceRequestRepo {
     const r = await this.client.query<DeviceRequestRow>(
       `UPDATE device_requests dr
           SET status = 'expired'::device_request_status
-        WHERE dr.serial_number = $1
+        WHERE ${SERIAL_MATCH}
           AND dr.status = 'pending'
           AND dr.expires_at <= now()
         RETURNING ${ROW_COLUMNS}`,
@@ -228,7 +244,7 @@ export class PgDeviceRequestRepo {
     const r = await this.client.query<DeviceRequestRow>(
       `SELECT ${ROW_COLUMNS}
          FROM device_requests dr
-        WHERE dr.serial_number = $1
+        WHERE ${SERIAL_MATCH}
           AND dr.status = 'approved'
         ORDER BY dr.requested_at DESC, dr.id DESC
         LIMIT 1`,
@@ -248,7 +264,7 @@ export class PgDeviceRequestRepo {
     const r = await this.client.query<DeviceRequestRow>(
       `SELECT ${ROW_COLUMNS}
          FROM device_requests dr
-        WHERE dr.serial_number = $1
+        WHERE ${SERIAL_MATCH}
           AND dr.marbete_id = $2
           AND dr.status = 'approved'
         ORDER BY dr.requested_at DESC, dr.id DESC

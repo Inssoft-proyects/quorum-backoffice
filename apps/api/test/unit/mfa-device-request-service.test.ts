@@ -74,23 +74,49 @@ interface BuildOverrides {
   student?: MfaStudentRow | null;
   device?: MfaDeviceRow | null;
   rateAlwaysFails?: boolean;
+  decideReturnsNull?: boolean;
 }
 
 function build(overrides: BuildOverrides = {}) {
   const inserts: unknown[] = [];
   const events: unknown[] = [];
+  const decides: unknown[] = [];
   const keys: string[] = [];
   const maxes: number[] = [];
   let pending = overrides.pending ?? null;
+  /**
+   * `device_requests` holds at most one live row per serial: the partial unique
+   * index covers `pending` AND `approved` (migration 0036). The fake has to
+   * model that conflict, otherwise it hides the production 500 the service
+   * produces when it tries to insert an `approved` row over a live `pending`.
+   */
+  let liveBySerial: DeviceRequestRow | null = pending ?? overrides.approved ?? null;
 
   const repo: DeviceRequestRepoLike = {
     findPendingBySerial: jest.fn(async () => pending),
     expireStalePending: jest.fn(async () => overrides.stale ?? []),
     insert: jest.fn(async (args) => {
       inserts.push(args);
+      if (liveBySerial !== null) return null;
       const created = row({ status: args.status });
-      pending = created;
+      if (args.status === 'pending') pending = created;
+      liveBySerial = created;
       return created;
+    }),
+    decide: jest.fn(async (args) => {
+      decides.push(args);
+      if (overrides.decideReturnsNull) return null;
+      if (pending === null || pending.request_id !== args.requestId) return null;
+      const decided = row({
+        ...pending,
+        status: 'approved',
+        decided_at: new Date('2026-01-25T00:00:00.000Z'),
+        decided_by: args.decidedBy,
+        device_id: args.dispositivoId,
+      });
+      pending = null;
+      liveBySerial = decided;
+      return decided;
     }),
     findByRequestId: jest.fn(async () => overrides.stateRow ?? null),
     findApprovedBySerial: jest.fn(async () => overrides.approved ?? null),
@@ -133,7 +159,7 @@ function build(overrides: BuildOverrides = {}) {
     lookupFactory: () => lookup,
   });
 
-  return { service, repo, lookup, inserts, events, keys, maxes };
+  return { service, repo, lookup, inserts, events, decides, keys, maxes };
 }
 
 const input = {
@@ -222,6 +248,110 @@ describe('MfaDeviceRequestService.create', () => {
     });
   });
 
+  it('decides the live pending row when the device is already assigned to this student', async () => {
+    // Production 500: the device is registered and assigned to this student, a
+    // live `pending` row holds the serial, so the `approved` insert conflicts
+    // with the partial unique index and the service answered `internal_error`.
+    const b = build({
+      device: activeDevice(),
+      assignment: { id: 3, marbete_id: 7, student_id: 9 },
+      pending: row({ marbete_id: 7 }),
+    });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'approved',
+      created: false,
+      expiresAt: null,
+    });
+    expect(b.inserts).toHaveLength(0);
+    expect(b.decides).toEqual([
+      expect.objectContaining({ requestId: REQUEST_ID, decision: 'approve', dispositivoId: 55 }),
+    ]);
+    expect(b.events).toEqual([
+      expect.objectContaining({ fromStatus: 'pending', toStatus: 'approved' }),
+    ]);
+  });
+
+  it('answers the live pending row when a registered device belongs to no student', async () => {
+    // Enrollment/registro registers the device without writing an owner: there
+    // is no `entregado` assignment and no approved request. The device is
+    // therefore authorized for nobody, so the request must stay pending instead
+    // of being auto-approved (and instead of the 500 the insert conflict caused).
+    const b = build({ device: activeDevice(), pending: row({ marbete_id: 7 }) });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'pending',
+      created: false,
+    });
+    expect(b.inserts).toHaveLength(0);
+    expect(b.decides).toHaveLength(0);
+  });
+
+  it('creates a pending request for a registered device that belongs to no student', async () => {
+    // Previously this answered 200 `approved`: any student who knew the serial
+    // of an unassigned registered device got it marked as authorized for them.
+    const b = build({ device: activeDevice() });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'pending',
+      created: true,
+    });
+    expect(b.inserts).toEqual([expect.objectContaining({ status: 'pending' })]);
+    expect(b.decides).toHaveLength(0);
+  });
+
+  it('rejects a live pending row of another marbete when the device is this student\u2019s', async () => {
+    const b = build({
+      device: activeDevice(),
+      assignment: { id: 3, marbete_id: 7, student_id: 9 },
+      pending: row({ marbete_id: 99 }),
+    });
+
+    await expect(b.service.create(input)).rejects.toMatchObject({
+      code: 'deny.serial_in_use',
+      httpStatus: 409,
+      message: DEVICE_REQUEST_MESSAGES.serialInUse,
+    });
+    expect(b.decides).toHaveLength(0);
+    expect(b.inserts).toHaveLength(0);
+  });
+
+  it('inserts an approved request when the owned device has no live request', async () => {
+    const b = build({
+      device: activeDevice(),
+      assignment: { id: 3, marbete_id: 7, student_id: 9 },
+    });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      status: 'approved',
+      created: false,
+      expiresAt: null,
+    });
+    expect(b.inserts).toEqual([expect.objectContaining({ status: 'approved' })]);
+    expect(b.decides).toHaveLength(0);
+  });
+
+  it('answers the live row instead of a 500 when the decision loses the compare-and-set', async () => {
+    // A concurrent caller decided the row first, so `decide` writes nothing and
+    // there is no approved row to read. The create path must answer the live
+    // request instead of `internal_error` 500.
+    const b = build({
+      device: activeDevice(),
+      assignment: { id: 3, marbete_id: 7, student_id: 9 },
+      pending: row({ marbete_id: 7 }),
+      decideReturnsNull: true,
+    });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'pending',
+      created: false,
+    });
+  });
+
   it('expires a stale pending row before creating the new request', async () => {
     const stale = row({ request_id: '00000000-0000-4000-8000-0000000000aa' });
     const b = build({ stale: [stale] });
@@ -260,6 +390,16 @@ describe('MfaDeviceRequestService.create', () => {
 });
 
 describe('MfaDeviceRequestService.getState', () => {
+  it('accepts the request when the serial differs only in casing and padding', async () => {
+    // Serials are persisted exactly as received, so the state read must compare
+    // normalized forms; an exact comparison answered 404 for the same device.
+    const b = build({ stateRow: row() });
+    await expect(b.service.getState(REQUEST_ID, `  ${SERIAL.toLowerCase()} `)).resolves.toMatchObject({
+      requestId: REQUEST_ID,
+      status: 'pending',
+    });
+  });
+
   it('reports expires_at while the request is pending', async () => {
     const b = build({ stateRow: row() });
     await expect(b.service.getState(REQUEST_ID, SERIAL)).resolves.toMatchObject({

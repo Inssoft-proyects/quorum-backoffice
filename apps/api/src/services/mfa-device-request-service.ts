@@ -48,6 +48,7 @@ import {
 import { AuditService } from '../services/audit-service';
 import {
   PgDeviceRequestRepo,
+  type DeviceRequestDecisionArgs,
   type DeviceRequestInsertArgs,
   type DeviceRequestRow,
   type EffectiveDeviceRequestStatus,
@@ -75,6 +76,21 @@ export const DEVICE_REQUEST_MESSAGES = {
 /** How long an undecided request stays alive (S7). */
 export const DEVICE_REQUEST_TTL_DAYS = 30;
 
+/**
+ * Actor recorded when the request is decided because the device was already
+ * bound to the student that submitted it: no administrator took part.
+ */
+const ALREADY_AUTHORIZED_ACTOR = 'system:device-already-authorized';
+
+/**
+ * Serials are stored exactly as each flow received them — `dispositivos`,
+ * `device_enrollment_devices` and `device_requests` never normalize on write —
+ * so reads compare normalized forms instead of failing on casing or padding.
+ */
+function normalizeSerial(serialNumber: string): string {
+  return serialNumber.trim().toLowerCase();
+}
+
 // ---------------------------------------------------------------------------
 // Ports (the narrow surfaces the service needs)
 // ---------------------------------------------------------------------------
@@ -88,6 +104,7 @@ export interface DeviceRequestRepoLike {
   findPendingBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
   expireStalePending(serialNumber: string): Promise<DeviceRequestRow[]>;
   insert(args: DeviceRequestInsertArgs): Promise<DeviceRequestRow | null>;
+  decide(args: DeviceRequestDecisionArgs): Promise<DeviceRequestRow | null>;
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
   findApprovedBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
   findLatestApprovedBySerial(
@@ -266,7 +283,19 @@ export class MfaDeviceRequestService {
         });
       }
 
-      // (5) The device may already be authorized.
+      // (5) The device may already be authorized FOR THIS STUDENT.
+      //
+      // "Registered" is not "authorized": the enrollment/registro flow writes
+      // the device into `dispositivos` without an owner, and only a delivery
+      // creates the `entregado` assignment that binds it to a student. So the
+      // owner is resolved from the current assignment first and from an approved
+      // request second; `null` means the device is bound to NOBODY.
+      //
+      // `device_requests` holds at most one live row per serial (the partial
+      // unique index covers `pending` AND `approved`), so inserting an `approved`
+      // row over a live `pending` yields no row at all — which surfaced as an
+      // `internal_error` 500. When the device really belongs to this student the
+      // live `pending` row is DECIDED instead of duplicated.
       const device = await lookup.findDeviceBySerialNumber(input.serialNumber);
       if (device && device.status === 'active' && device.revoked_at === null) {
         const assignment = await repo.findCurrentAssignment(device.id);
@@ -280,27 +309,70 @@ export class MfaDeviceRequestService {
           );
         }
 
-        const existingApproved = await repo.findLatestApprovedBySerial(
-          input.serialNumber,
-          marbete.id,
-        );
-        const row =
-          existingApproved ??
-          (await repo.insert(this.insertArgs(input, marbete.id, student.id, 'approved', meta)));
-        if (!row) {
-          const raced = await repo.findApprovedBySerial(input.serialNumber);
-          if (!raced) {
-            throw new AppError(
-              'internal_error',
-              DEVICE_REQUEST_MESSAGES.internal,
-              500,
+        if (ownerStudentId === student.id) {
+          const existingApproved = await repo.findLatestApprovedBySerial(
+            input.serialNumber,
+            marbete.id,
+          );
+          if (existingApproved) {
+            await this.auditCreate(
+              client,
+              existingApproved,
+              'already_authorized',
+              meta,
+              marbete.public_uid,
             );
+            return this.approvedResult(existingApproved);
           }
-          await this.auditCreate(client, raced, 'already_authorized', meta, marbete.public_uid);
-          return this.approvedResult(raced);
+
+          const livePending = await repo.findPendingBySerial(input.serialNumber);
+          if (livePending && livePending.marbete_id !== marbete.id) {
+            throw new AppError('deny.serial_in_use', DEVICE_REQUEST_MESSAGES.serialInUse, 409);
+          }
+
+          const row =
+            livePending === null
+              ? await repo.insert(this.insertArgs(input, marbete.id, student.id, 'approved', meta))
+              : await repo.decide({
+                  requestId: livePending.request_id,
+                  decision: 'approve',
+                  decidedBy: ALREADY_AUTHORIZED_ACTOR,
+                  rejectReason: null,
+                  rejectComment: null,
+                  dispositivoId: device.id,
+                });
+          if (row !== null) {
+            if (livePending) {
+              await repo.insertEvent({
+                requestId: row.request_id,
+                fromStatus: 'pending',
+                toStatus: 'approved',
+                actorId: ALREADY_AUTHORIZED_ACTOR,
+                comment: null,
+              });
+            }
+            await this.auditCreate(client, row, 'already_authorized', meta, marbete.public_uid);
+            return this.approvedResult(row);
+          }
+
+          // Concurrency: nothing was written because another caller got there
+          // first (the `decide` compare-and-set lost, or a concurrent insert held
+          // the serial). Answer the winner when it was an approval; otherwise
+          // fall through so the ordinary pending path answers — a rejected or
+          // expired request entitles this student to a fresh one (S11.6), and a
+          // lost insert race is settled by step (7)'s winner lookup. This used
+          // to be an `internal_error` 500.
+          const raced = await repo.findApprovedBySerial(input.serialNumber);
+          if (raced) {
+            await this.auditCreate(client, raced, 'already_authorized', meta, marbete.public_uid);
+            return this.approvedResult(raced);
+          }
         }
-        await this.auditCreate(client, row, 'already_authorized', meta, marbete.public_uid);
-        return this.approvedResult(row);
+
+        // Registered but bound to no student: the device is authorized for
+        // nobody, so claiming `approved` here would hand this student an MFA
+        // device it never received. Fall through: the request is created (or the
+        // live one answered) and an administrator decides it.
       }
 
       // (6) Idempotency: a live pending request for this serial.
@@ -359,7 +431,7 @@ export class MfaDeviceRequestService {
 
     const repo = this.repoFactory(this.pool);
     const row = await repo.findByRequestId(requestId);
-    if (!row || row.serial_number !== serialNumber) {
+    if (!row || normalizeSerial(row.serial_number) !== normalizeSerial(serialNumber)) {
       throw new AppError('deny.request_unknown', DEVICE_REQUEST_MESSAGES.requestUnknown, 404);
     }
 
@@ -395,7 +467,7 @@ export class MfaDeviceRequestService {
       osVersion: input.osVersion ?? null,
       appVersion: input.appVersion ?? null,
       status,
-      decidedBy: status === 'approved' ? 'system:device-already-authorized' : null,
+      decidedBy: status === 'approved' ? ALREADY_AUTHORIZED_ACTOR : null,
       createdIp: meta.ip ?? null,
       traceId: meta.traceId ?? null,
     };
