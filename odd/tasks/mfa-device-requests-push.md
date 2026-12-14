@@ -306,3 +306,25 @@ Secuencia del release:
 **Defecto de seguridad encontrado y corregido durante el release (preexistente, no introducido por este trabajo):** el encabezado `x-test-actor` autenticaba a cualquier llamador como `admin` sin ninguna condición de entorno, y el vhost lo expone públicamente. Ya estaba en el build de octubre (commit `4afdd0c`), pero las superficies nuevas de decisión (`/approve`, `/reject`) quedaban bajo ese bypass. Ahora el shim exige la bandera explícita `AUTH_TEST_ACTOR_ENABLED` y se ignora siempre que `NODE_ENV=production`; las suites de integración lo siguen usando porque corren fuera de producción. Verificado en producción: la cola responde 401 con el encabezado.
 
 **Rollback disponible:** restaurar `dist.rollback-20261211-184304` (y `src.rollback-…`) en el hostPath y hacer `rollout restart`. Las migraciones son aditivas (nuevas tablas, columnas y valores de enum), por lo que no requieren rollback de datos.
+
+**L7 — incidente de producción 2026-12-11→14, borrado físico y pantalla de solicitudes (2026-12-14):**
+
+Síntomas reportados por el equipo móvil: `POST /api/v1/mfa/device-requests` con un serial ya registrado devolvía `500 internal_error`; al revocar el equipo la misma llamada respondía `200 pending`; y tras «reactivar» el dispositivo en el backoffice la solicitud seguía `pending`.
+
+Causas encontradas (todas verificadas contra base real):
+1. El registro (`redeemDevice`) da de alta el equipo en `dispositivos` **sin dueño**; el vínculo alumno solo existe si una entrega creó `device_assignments` con `estado='entregado'`. El paso (5) de `create()` resolvía el dueño solo desde esa entrega y desde una solicitud `approved`; con dueño `null` insertaba una fila `approved`, el índice único parcial (que cubre `pending` y `approved`) la rechazaba por `ON CONFLICT DO NOTHING`, el fallback solo buscaba `approved` y lanzaba `internal_error`. Con la misma lógica, si no había `pending` viva el `INSERT` sí pasaba y respondía `200 approved` a cualquier alumno que enviara el serial.
+2. El enlace `dispositivos/:id/reactivate → approvePendingInTx` no estaba en `HEAD` (vivía sin commitear) y no existía pantalla que consumiera `GET /api/v1/mfa/device-requests`: una solicitud `pending` era invisible e indecidible.
+3. El equipo solo aparece en el inventario cuando se aprueba la solicitud; el `201 pending` no crea `dispositivos`.
+
+Correcciones y commits (todos en `main`):
+- `a349dc5` — el `500` y la autorización indebida: el paso (5) solo decide/inserta `approved` cuando el equipo es **del alumno**; si es de otro responde `409 deny.device_already_bound`; si no tiene dueño cae al flujo de solicitud; la `pending` viva se decide con `repo.decide` en la misma transacción (evento + auditoría); seriales comparados con `normalizeSerial`.
+- `61c2ba1` — dos CRITICAL de RDD: candado `pg_advisory_xact_lock(hashtext(lower(btrim(serial))))` en `create` (unicidad normalizada bajo concurrencia) y fallback acotado al marbete (`findLatestApprovedBySerial(serial, marbete.id)`).
+- `9fa816b` — reactivar decide la solicitud `pending` del serial en la misma transacción; entrega con otro marbete → `409` sin persistir.
+- `2f4888f` — `POST /api/v1/dispositivos/purge` (admin + OTP scope `dispositivo.purge`, migración `0038` del enum de auditoría) y aprobación que reemplaza la entrega vigente del mismo marbete.
+- `c1ba326` — tras bloqueo del verificador independiente: el borrado cuenta y audita todas las categorías con ids de filas hijas, comparte el candado con alta y registro, y el reemplazo es compare-and-set.
+- `9b7c2cf` — pestaña **Solicitudes** en `/backoffice/dispositivos` (cola, filtro, paginación, diálogos aprobar/rechazar con OTP y catálogo de motivos).
+- `5b81a9f` (rebasado sobre el merge del PR #36) — las pestañas pasan a `next/link` (el `basePath /backoffice` no se aplica a `<a href>` crudo, de ahí el 404 en `/dispositivos?tab=solicitudes`) y la barra se renderiza dentro de `.inventory-page`.
+
+Evidencia: typecheck limpio; **467** unitarias y **258** de integración del API (19 omitidas, suites de push); **274** de web. RED/GREEN contra Postgres real del caso `pending` + equipo registrado (500 → 200). Deploys: API `dist.rollback-20261214-184528` + migración `0038` aplicada en el pod; web `.next.rollback-20261214-191514` y luego `.next.rollback-20261214-193520`. Validación con Playwright en producción: aprobación desde la pestaña Solicitudes de `080e4275…` → `200 approved`, dispositivo `1021` creado y visible en inventario. Purga de `18e80552ef2efef9` ejecutada dos veces (la última deja el serial libre, auditoría `dispositivo.purge` con `actor_id=admin`).
+
+Pendientes: el linaje RDD `review-3b7430fbba9e9030` quedó abierto en `correction_required` porque el proveedor rechazó el `capture-correction-plan` (`capture-binding-rejected`); requiere que un responsable lo cierre o lo abandone. Los `assess` posteriores devolvieron `reviewDue=false` (bajo presupuesto).

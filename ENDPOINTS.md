@@ -40,6 +40,7 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | PATCH  | `/api/v1/dispositivos/{id}`            | Admin + OTP | Update device.                    |
 | DELETE | `/api/v1/dispositivos/{id}`            | Admin + OTP | Revoke device.                    |
 | POST   | `/api/v1/dispositivos/{id}/reactivate` | Admin + OTP | Reactivate device; approves a live pending request for its serial. |
+| POST   | `/api/v1/dispositivos/purge`           | Admin + OTP | Hard-delete a device and every request/event of its serial. API only, no backoffice screen. |
 | GET    | `/api/v1/students`                     | Session     | Read student details.             |
 | GET    | `/api/v1/matriculas`                   | Session     | List matriculas.                  |
 | GET    | `/api/v1/matriculas/counters`          | Session     | Read matricula counters.          |
@@ -77,5 +78,6 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/mfa/device-requests`                       | Student marbete proof                  | Request device authorization.                |
 | GET    | `/api/v1/mfa/device-requests`                       | Auditor session                        | List device requests.                        |
 | GET    | `/api/v1/mfa/device-requests/{request_id}`          | Request ID + serial number             | Poll request status.                         |
-| POST   | `/api/v1/mfa/device-requests/{request_id}/decision` | Admin session + OTP                    | Approve or reject request.                   |
+| POST   | `/api/v1/mfa/device-requests/{request_id}/approve`  | Admin capability + OTP                 | Approve a device request.                    |
+| POST   | `/api/v1/mfa/device-requests/{request_id}/reject`   | Admin capability + OTP                 | Reject a device request.                     |
 | POST   | `/api/v1/access-decisions`                          | HMAC service auth                      | Return machine access policy decision.       |
