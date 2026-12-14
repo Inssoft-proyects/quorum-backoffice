@@ -9,6 +9,8 @@
  * Auth (WU6) replaces `x-test-actor` with `req.session.user.id`.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { AppErrorEnvelope, ErrorEnvelope } from '../plugins/swagger';
 import {
   CreateDispositivoRequest,
   DeleteDispositivoRequest,
@@ -38,6 +40,19 @@ function metaFromRequest(req: FastifyRequest): { ip: string | null; userAgent: s
     userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
   };
 }
+
+const PurgeDispositivoRequest = z.object({ serial_number: z.string().min(3).max(128) });
+const PurgeDispositivoResponse = z.object({
+  devices_deleted: z.number().int(),
+  requests_deleted: z.number().int(),
+  events_deleted: z.number().int(),
+});
+const PURGE_ERROR_RESPONSES = {
+  400: ErrorEnvelope,
+  401: AppErrorEnvelope,
+  403: AppErrorEnvelope,
+  404: AppErrorEnvelope,
+};
 
 export async function registerDispositivosRoutes(app: FastifyInstance): Promise<void> {
   // B7a (P5.1): the HMAC service identity MUST be the operator-configured
@@ -102,6 +117,27 @@ export async function registerDispositivosRoutes(app: FastifyInstance): Promise<
       const meta = metaFromRequest(req);
       const svc = getService();
       return svc.update(actor, id, body, otpCode, meta);
+    },
+  );
+
+  app.post(
+    '/api/v1/dispositivos/purge',
+    {
+      preHandler: requireRole('admin'),
+      schema: {
+        body: PurgeDispositivoRequest,
+        response: { 200: PurgeDispositivoResponse, ...PURGE_ERROR_RESPONSES },
+      },
+    },
+    async (req) => {
+      const body = PurgeDispositivoRequest.parse(req.body);
+      const svc = getService();
+      return svc.purge(
+        actorFromRequest(req),
+        body.serial_number,
+        otpFromRequest(req),
+        metaFromRequest(req),
+      );
     },
   );
 

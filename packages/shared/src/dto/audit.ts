@@ -21,6 +21,7 @@ export const AuditAction = z.enum([
   'dispositivo.create',
   'dispositivo.update',
   'dispositivo.revoke',
+  'dispositivo.purge',
   // B2a: device assignment emits granular bind/release events;
   // the SQL labels must match the 0016 migration byte-for-byte.
   'dispositivo.assign',

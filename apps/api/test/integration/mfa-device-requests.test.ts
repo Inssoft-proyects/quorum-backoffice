@@ -42,6 +42,16 @@ const SERIAL = 'SN-DEVICE-REQUEST-VALID';
 const INACTIVE_CODE = 'DEVICE-REQUEST-INACTIVE-CODE';
 const OTP_ID = 'device-request-test-otp';
 
+function makeOtpFetch(): typeof fetch {
+  return (async (input: RequestInfo | URL) => {
+    const url = typeof input === 'string' ? input : input.toString();
+    if (url.includes('/v1/otps/verify')) {
+      return new Response(JSON.stringify({ id: OTP_ID, valid: true }), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  }) as unknown as typeof fetch;
+}
+
 async function seedStudent(pool: Pool, active: boolean, suffix = ''): Promise<number> {
   const canvasUserId = 900001 + Number(active) + (suffix === '' ? 0 : 10);
   const r = await pool.query<{ id: number; canvas_user_id: number }>(
@@ -118,6 +128,17 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
       payload: JSON.stringify(payload),
     });
 
+  const purge = (serial: string, headers: Record<string, string> = {
+    'x-test-actor': 'purge-admin',
+    'x-otp-code': '123456',
+    'content-type': 'application/json',
+  }) => app.inject({
+    method: 'POST',
+    url: '/api/v1/dispositivos/purge',
+    headers,
+    payload: JSON.stringify({ serial_number: serial }),
+  });
+
   const decideWith = (id: string, payload: Record<string, unknown>) =>
     app.inject({
       method: 'POST',
@@ -141,6 +162,7 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
       DROP TABLE IF EXISTS _migrations CASCADE;`);
     await migrate({ pool, dir: path.resolve(__dirname, '..', '..', 'migrations') });
     app = await buildApp({ config: TEST_ENV });
+    (globalThis as { fetch: typeof fetch }).fetch = makeOtpFetch();
     const otp = { verify: async () => ({ ok: true as const, otpId: OTP_ID }) };
     (app as unknown as { otpClient: OtpClient }).otpClient = otp as unknown as OtpClient;
 
@@ -164,6 +186,77 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     await app?.close();
     await redis.quit();
     await pool.end();
+  });
+
+  it('purges every request state and event, reports counts, audits ids, and frees the serial', async () => {
+    const serial = 'SN-PURGE-ALL-STATUSES';
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`,
+      [serial],
+    );
+    const marbete = await pool.query<{ id: number }>(
+      'SELECT id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const requestIds: string[] = [];
+    for (const status of ['pending', 'approved', 'rejected', 'expired'] as const) {
+      const inserted = await pool.query<{ request_id: string }>(
+        `INSERT INTO device_requests (marbete_id, serial_number, status)
+         VALUES ($1, $2, $3::device_request_status) RETURNING request_id`,
+        [marbete.rows[0]!.id, status === 'approved' ? serial.toLowerCase() : serial, status],
+      );
+      const id = inserted.rows[0]!.request_id;
+      requestIds.push(id);
+      await pool.query(
+        `INSERT INTO device_request_events (request_id, from_status, to_status)
+         VALUES ($1, NULL, $2::device_request_status)`, [id, status],
+      );
+    }
+
+    const result = await purge(`  ${serial.toLowerCase()} `);
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toEqual({ devices_deleted: 1, requests_deleted: 4, events_deleted: 4 });
+    expect((await pool.query('SELECT id FROM dispositivos WHERE id = $1', [device.rows[0]!.id])).rowCount).toBe(0);
+    expect((await pool.query('SELECT request_id FROM device_requests WHERE request_id = ANY($1::uuid[])', [requestIds])).rowCount).toBe(0);
+    expect((await pool.query('SELECT id FROM device_request_events WHERE request_id = ANY($1::uuid[])', [requestIds])).rowCount).toBe(0);
+    const audit = await pool.query<{ action: string; after_jsonb: { devices_deleted: number; requests_deleted: number; events_deleted: number; device_ids: number[] } }>(
+      `SELECT action, after_jsonb FROM audit_log WHERE action = 'dispositivo.purge' AND entity_id = $1`,
+      [String(device.rows[0]!.id)],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]!.after_jsonb).toMatchObject({
+      devices_deleted: 1, requests_deleted: 4, events_deleted: 4, device_ids: [device.rows[0]!.id],
+    });
+
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    expect((created.json() as { status: string }).status).toBe('pending');
+  });
+
+  it('returns 404 for an unknown purge serial and enforces role and OTP', async () => {
+    const missing = await purge('SN-PURGE-UNKNOWN');
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json()).toMatchObject({ code: 'not_found' });
+
+    const noOtp = await purge('SN-PURGE-NO-OTP', {
+      'x-test-actor': 'purge-admin', 'content-type': 'application/json',
+    });
+    expect(noOtp.statusCode).toBe(401);
+    expect(noOtp.json()).toMatchObject({ code: 'otp_required' });
+
+    const operator = await pool.query<{ id: number }>(
+      `INSERT INTO users (email, username, password_hash, role)
+       VALUES ('purge-operator@example.test', 'purge-operator', 'unused', 'operator') RETURNING id`,
+    );
+    const token = 'operator-session-token-for-purge';
+    await pool.query(
+      'INSERT INTO sessions (id, user_id, expires_at) VALUES ($1, $2, now() + interval \'1 hour\')',
+      [token, operator.rows[0]!.id],
+    );
+    const forbidden = await purge('SN-PURGE-FORBIDDEN', {
+      cookie: `sid=${token}`, 'x-otp-code': '123456', 'content-type': 'application/json',
+    });
+    expect(forbidden.statusCode).toBe(403);
+    expect(forbidden.json()).toMatchObject({ code: 'forbidden' });
   });
 
   it('creates a pending request with its expiry, and reuses it on a second POST', async () => {
@@ -351,6 +444,82 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(audits.rows.map((r) => r.action)).toEqual(
       expect.arrayContaining(['device_request.create', 'device_request.approve']),
     );
+  });
+
+  it('replaces the student on an existing delivery for the same marbete when approving', async () => {
+    const serial = 'SN-DEVICE-REQUEST-REPLACE-STUDENT';
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    const requestId = (created.json() as { request_id: string }).request_id;
+    const asking = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const previous = await pool.query<{ assigned_student_id: number }>(
+      'SELECT assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(OTHER_CODE)],
+    );
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`, [serial],
+    );
+    const assignment = await pool.query<{ id: number }>(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'previous-operator', 'entregado') RETURNING id`,
+      [device.rows[0]!.id, asking.rows[0]!.id, previous.rows[0]!.assigned_student_id],
+    );
+
+    const approved = await decide(requestId, 'approve');
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'approved' });
+    const actual = await pool.query<{ student_id: number; entregado_por: string; marbete_id: number }>(
+      'SELECT student_id, entregado_por, marbete_id FROM device_assignments WHERE id = $1',
+      [assignment.rows[0]!.id],
+    );
+    expect(actual.rows).toEqual([{
+      student_id: asking.rows[0]!.assigned_student_id,
+      entregado_por: 'device-admin',
+      marbete_id: asking.rows[0]!.id,
+    }]);
+    const state = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE request_id = $1', [requestId],
+    );
+    expect(state.rows).toEqual([{ status: 'approved' }]);
+  });
+
+  it('keeps a different-marbete delivered assignment unchanged and request pending on conflict', async () => {
+    const serial = 'SN-DEVICE-REQUEST-REPLACE-CONFLICT';
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    const requestId = (created.json() as { request_id: string }).request_id;
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`, [serial],
+    );
+    const other = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(OTHER_CODE)],
+    );
+    const assignment = await pool.query<{ id: number }>(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'previous-operator', 'entregado') RETURNING id`,
+      [device.rows[0]!.id, other.rows[0]!.id, other.rows[0]!.assigned_student_id],
+    );
+    const result = await decide(requestId, 'approve');
+    expect(result.statusCode).toBe(409);
+    expect(result.json()).toMatchObject({ code: 'deny.device_already_bound' });
+    const actual = await pool.query<{ student_id: number; entregado_por: string; marbete_id: number }>(
+      'SELECT student_id, entregado_por, marbete_id FROM device_assignments WHERE id = $1',
+      [assignment.rows[0]!.id],
+    );
+    expect(actual.rows).toEqual([{
+      student_id: other.rows[0]!.assigned_student_id,
+      entregado_por: 'previous-operator',
+      marbete_id: other.rows[0]!.id,
+    }]);
+    const state = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE request_id = $1', [requestId],
+    );
+    expect(state.rows).toEqual([{ status: 'pending' }]);
+    const events = await pool.query<{ to_status: string }>(
+      `SELECT to_status FROM device_request_events WHERE request_id = $1 ORDER BY id`, [requestId],
+    );
+    expect(events.rows).toEqual([{ to_status: 'pending' }]);
   });
 
   it('rejects a device serial authorized for another student with deny.device_already_bound', async () => {

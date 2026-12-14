@@ -462,7 +462,24 @@ export class PgDeviceRequestRepo {
     actor: string;
   }): Promise<{ id: number; marbete_id: number; student_id: number | null } | null> {
     const current = await this.findCurrentAssignment(args.dispositivoId);
-    if (current) return current;
+    if (current) {
+      if (current.marbete_id !== args.marbeteId) return current;
+      if (current.student_id !== args.studentId) {
+        const updated = await this.client.query<{
+          id: number;
+          marbete_id: number;
+          student_id: number | null;
+        }>(
+          `UPDATE device_assignments
+              SET student_id = $2, entregado_por = $3
+            WHERE id = $1 AND estado = 'entregado'
+            RETURNING id, marbete_id, student_id`,
+          [current.id, args.studentId, args.actor],
+        );
+        return updated.rows[0] ?? null;
+      }
+      return current;
+    }
 
     const r = await this.client.query<{ id: number; marbete_id: number; student_id: number | null }>(
       `INSERT INTO device_assignments

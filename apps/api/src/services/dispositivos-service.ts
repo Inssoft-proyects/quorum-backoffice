@@ -67,6 +67,7 @@ const DESTRUCTIVE_ACTIONS = new Set([
   'dispositivo.update',
   'dispositivo.revoke',
   'dispositivo.reactivate',
+  'dispositivo.purge',
 ]);
 
 export class DispositivosService {
@@ -308,6 +309,68 @@ export class DispositivosService {
       userAgent: meta.userAgent ?? null,
     });
     return this.toDetail(updated);
+  }
+
+  async purge(
+    actor: string,
+    serialNumber: string,
+    otpCode: string | undefined,
+    meta: RequestMeta = {},
+  ): Promise<{ devices_deleted: number; requests_deleted: number; events_deleted: number }> {
+    const otpResult = await this.verifyOtp(actor, 'dispositivo.purge', otpCode);
+    return this.tx(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext(lower(btrim($1))))', [serialNumber]);
+      const devices = await client.query<{ id: number }>(
+        `SELECT id FROM dispositivos WHERE lower(btrim(serial_number)) = lower(btrim($1)) FOR UPDATE`,
+        [serialNumber],
+      );
+      const requests = await client.query<{ request_id: string }>(
+        `SELECT request_id FROM device_requests
+          WHERE lower(btrim(serial_number)) = lower(btrim($1)) FOR UPDATE`,
+        [serialNumber],
+      );
+      if (devices.rowCount === 0 && requests.rowCount === 0) {
+        throw AppError.notFound(`serial_number '${serialNumber}' not found`);
+      }
+      const requestIds = requests.rows.map((row) => row.request_id);
+      let eventsDeleted = 0;
+      if (requestIds.length > 0) {
+        const events = await client.query(
+          'DELETE FROM device_request_events WHERE request_id = ANY($1::uuid[])',
+          [requestIds],
+        );
+        eventsDeleted = events.rowCount ?? 0;
+      }
+      const deletedRequests = await client.query(
+        `DELETE FROM device_requests WHERE lower(btrim(serial_number)) = lower(btrim($1))`,
+        [serialNumber],
+      );
+      const deletedDevices = await client.query(
+        `DELETE FROM dispositivos WHERE lower(btrim(serial_number)) = lower(btrim($1))`,
+        [serialNumber],
+      );
+      await new AuditService(client as unknown as pg.Pool).write({
+        actorId: actor,
+        action: 'dispositivo.purge',
+        entityType: 'dispositivo',
+        entityId: devices.rows.map((row) => String(row.id)).join(','),
+        afterJson: {
+          serial_number: serialNumber,
+          device_ids: devices.rows.map((row) => row.id),
+          devices_deleted: deletedDevices.rowCount ?? 0,
+          requests_deleted: deletedRequests.rowCount ?? 0,
+          events_deleted: eventsDeleted,
+        },
+        otpId: otpResult.otpId,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+      return {
+        devices_deleted: deletedDevices.rowCount ?? 0,
+        requests_deleted: deletedRequests.rowCount ?? 0,
+        events_deleted: eventsDeleted,
+      };
+    });
   }
 
   async revoke(

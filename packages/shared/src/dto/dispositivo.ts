@@ -43,6 +43,12 @@ export const DeleteDispositivoRequest = z.object({
 });
 export type DeleteDispositivoRequest = z.infer<typeof DeleteDispositivoRequest>;
 
+/** Explicit API-only physical deletion by hardware serial. */
+export const PurgeDispositivoRequest = z.object({
+  serial_number: z.string().min(3).max(128),
+});
+export type PurgeDispositivoRequest = z.infer<typeof PurgeDispositivoRequest>;
+
 // ---- List filter ----
 export const ListDispositivosFilter = z.object({
   status: DispositivoStatus.optional(),
