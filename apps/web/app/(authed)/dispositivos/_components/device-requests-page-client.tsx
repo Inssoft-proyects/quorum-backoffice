@@ -11,6 +11,7 @@ import { REJECT_REASON_TEXT, hasCapability } from '@quorum-backoffice/shared';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { DeviceRequestDecisionDialog } from './device-request-decision-dialog';
+import { DispositivosTabs } from './dispositivos-tabs';
 
 interface Props {
   items: DeviceRequestAdminItem[];
@@ -61,21 +62,7 @@ export function DeviceRequestsPageClient({
   }
   return (
     <div className="inventory-page">
-      <div
-        className="assignment-tabs mb-6 flex gap-2 border-b border-border"
-        role="tablist"
-        aria-label="Dispositivos"
-      >
-        <a className="assignment-tab px-4 py-3 text-sm text-text-muted" href="/dispositivos">
-          Inventario
-        </a>
-        <a
-          className="assignment-tab is-active border-b-2 border-primary-500 px-4 py-3 text-sm font-semibold text-primary-500"
-          href="/dispositivos?tab=solicitudes"
-        >
-          Solicitudes{pendingCount > 0 ? ` (${pendingCount})` : ''}
-        </a>
-      </div>
+      <DispositivosTabs active="solicitudes" pendingCount={pendingCount} />
       <header className="inventory-header">
         <div className="inventory-header__content">
           <h1>Solicitudes de dispositivos</h1>
@@ -95,75 +82,78 @@ export function DeviceRequestsPageClient({
         </div>
         <div className="table-shell">
           <div className="table-scroll">
-          <table className="data-table inventory-table w-full">
-            <thead>
-              <tr>
-                {[
-                  'Alumno',
-                  'Marbete',
-                  'Serial',
-                  'Marca/Modelo',
-                  'Estado',
-                  'Solicitado',
-                  'Expira',
-                  'Acciones',
-                ].map((h) => (
-                  <th key={h}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.request_id}>
-                  <td>
-                    {item.student?.name ?? '—'}
-                    <br />
-                    <span className="text-text-muted">{item.student?.matricula ?? '—'}</span>
-                  </td>
-                  <td>{item.marbete_public_uid ?? '—'}</td>
-                  <td>{item.device.serial_number}</td>
-                  <td>
-                    {[item.device.brand, item.device.model].filter(Boolean).join(' / ') || '—'}
-                  </td>
-                  <td>
-                    {STATUS_TEXT[item.status]}
-                    {item.status === 'rejected' ? (
-                      <div className="text-sm text-text-muted">
-                        {REJECT_REASON_TEXT[
-                          item.reject_reason as keyof typeof REJECT_REASON_TEXT
-                        ] ?? item.reject_reason}
-                        {item.reject_comment ? ` ${item.reject_comment}` : ''}
-                      </div>
-                    ) : null}
-                    {item.decided_at ? (
-                      <div className="text-sm text-text-muted">
-                        {new Date(item.decided_at).toLocaleString('es')} · {item.decided_by ?? '—'}
-                      </div>
-                    ) : null}
-                  </td>
-                  <td>{new Date(item.requested_at).toLocaleString('es')}</td>
-                  <td>{item.expires_at ? new Date(item.expires_at).toLocaleString('es') : '—'}</td>
-                  <td>
-                    {item.status === 'pending' && canDecide ? (
-                      <div className="flex gap-2">
-                        <Button onClick={() => setDecision({ item, kind: 'approve' })}>
-                          Aprobar
-                        </Button>
-                        <Button
-                          variant="outline"
-                          onClick={() => setDecision({ item, kind: 'reject' })}
-                        >
-                          Rechazar
-                        </Button>
-                      </div>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
+            <table className="data-table inventory-table w-full">
+              <thead>
+                <tr>
+                  {[
+                    'Alumno',
+                    'Marbete',
+                    'Serial',
+                    'Marca/Modelo',
+                    'Estado',
+                    'Solicitado',
+                    'Expira',
+                    'Acciones',
+                  ].map((h) => (
+                    <th key={h}>{h}</th>
+                  ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.request_id}>
+                    <td>
+                      {item.student?.name ?? '—'}
+                      <br />
+                      <span className="text-text-muted">{item.student?.matricula ?? '—'}</span>
+                    </td>
+                    <td>{item.marbete_public_uid ?? '—'}</td>
+                    <td>{item.device.serial_number}</td>
+                    <td>
+                      {[item.device.brand, item.device.model].filter(Boolean).join(' / ') || '—'}
+                    </td>
+                    <td>
+                      {STATUS_TEXT[item.status]}
+                      {item.status === 'rejected' ? (
+                        <div className="text-sm text-text-muted">
+                          {REJECT_REASON_TEXT[
+                            item.reject_reason as keyof typeof REJECT_REASON_TEXT
+                          ] ?? item.reject_reason}
+                          {item.reject_comment ? ` ${item.reject_comment}` : ''}
+                        </div>
+                      ) : null}
+                      {item.decided_at ? (
+                        <div className="text-sm text-text-muted">
+                          {new Date(item.decided_at).toLocaleString('es')} ·{' '}
+                          {item.decided_by ?? '—'}
+                        </div>
+                      ) : null}
+                    </td>
+                    <td>{new Date(item.requested_at).toLocaleString('es')}</td>
+                    <td>
+                      {item.expires_at ? new Date(item.expires_at).toLocaleString('es') : '—'}
+                    </td>
+                    <td>
+                      {item.status === 'pending' && canDecide ? (
+                        <div className="flex gap-2">
+                          <Button onClick={() => setDecision({ item, kind: 'approve' })}>
+                            Aprobar
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => setDecision({ item, kind: 'reject' })}
+                          >
+                            Rechazar
+                          </Button>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
         <div className="mt-4 flex items-center justify-between">

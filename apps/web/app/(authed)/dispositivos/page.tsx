@@ -87,30 +87,12 @@ export default async function DispositivosPage({
   const list = await listDispositivos(filter, cookie);
 
   return (
-    <>
-      <div className="inventory-page pb-0">
-        <div
-          className="mb-6 flex gap-2 border-b border-border"
-          role="tablist"
-          aria-label="Dispositivos"
-        >
-          <a
-            className="border-b-2 border-primary-500 px-4 py-3 text-sm font-semibold text-primary-500"
-            href="/dispositivos"
-          >
-            Inventario
-          </a>
-          <a className="px-4 py-3 text-sm text-text-muted" href="/dispositivos?tab=solicitudes">
-            Solicitudes{pendingCount > 0 ? ` (${pendingCount})` : ''}
-          </a>
-        </div>
-      </div>
-      <DispositivosPageClient
-        items={list.items}
-        userRole={user.role}
-        total={list.total}
-        search={rawSearch}
-      />
-    </>
+    <DispositivosPageClient
+      items={list.items}
+      userRole={user.role}
+      total={list.total}
+      search={rawSearch}
+      pendingCount={pendingCount}
+    />
   );
 }

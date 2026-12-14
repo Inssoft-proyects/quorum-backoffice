@@ -20,6 +20,7 @@ import { CreateDialog } from './create-dialog';
 import { EditDialog } from './edit-dialog';
 import { RevokeDialog } from './revoke-dialog';
 import { ReactivateDialog } from './reactivate-dialog';
+import { DispositivosTabs } from './dispositivos-tabs';
 
 type FilterKey = 'all' | 'active' | 'revoked' | 'no-brand';
 
@@ -28,6 +29,8 @@ interface Props {
   userRole: UserRole;
   /** Server-side total count (API), used in the search count display. */
   total: number;
+  /** Pending device requests, shown on the Solicitudes tab. */
+  pendingCount: number;
   /** Current search param (server-derived). Source of truth for the search input. */
   search: string;
 }
@@ -47,7 +50,7 @@ interface Props {
  * source of truth for the status and search inputs and triggers a
  * server re-fetch when changed.
  */
-export function DispositivosPageClient({ items, userRole, total, search }: Props) {
+export function DispositivosPageClient({ items, userRole, total, search, pendingCount }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
@@ -231,6 +234,7 @@ export function DispositivosPageClient({ items, userRole, total, search }: Props
 
   return (
     <div className="inventory-page">
+      <DispositivosTabs active="inventario" pendingCount={pendingCount} />
       <header className="inventory-header">
         <div className="inventory-header__content">
           <h1>Inventario de dispositivos</h1>
