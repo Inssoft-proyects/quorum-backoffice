@@ -41,6 +41,11 @@ import {
   type CreateDispositivoRequest,
   type DeleteDispositivoRequest,
   type DispositivoDetailResponse,
+  DeviceRequestAdminListResponse,
+  DeviceRequestApproveBody,
+  DeviceRequestDecisionResponse,
+  DeviceRequestRejectBody,
+  ListDeviceRequestsFilter,
   type ListAuditResponse,
   type ListDispositivosFilter,
   type ListDispositivosResponse,
@@ -505,6 +510,53 @@ function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
     };
     reader.readAsArrayBuffer(file);
   });
+}
+
+// ---- MFA device requests ----
+
+export async function listDeviceRequests(
+  filter: z.input<typeof ListDeviceRequestsFilter>,
+  cookie?: string,
+): Promise<DeviceRequestAdminListResponse> {
+  const qs = buildQueryString({
+    status: filter.status,
+    marbete_code: filter.marbete_code,
+    serial_number: filter.serial_number,
+    student_id: filter.student_id,
+    from: filter.from,
+    to: filter.to,
+    page: filter.page,
+    page_size: filter.page_size,
+  });
+  return apiGet<DeviceRequestAdminListResponse>(`/api/v1/mfa/device-requests${qs}`, cookie);
+}
+
+export async function approveDeviceRequest(
+  requestId: string,
+  body: DeviceRequestApproveBody,
+  otpCode: string,
+  cookie?: string,
+): Promise<DeviceRequestDecisionResponse> {
+  return apiPostWithOtp<DeviceRequestDecisionResponse>(
+    `/api/v1/mfa/device-requests/${requestId}/approve`,
+    body,
+    otpCode,
+    cookie,
+  );
+}
+
+export async function rejectDeviceRequest(
+  requestId: string,
+  body: DeviceRequestRejectBody,
+  otpCode: string,
+  cookie?: string,
+): Promise<DeviceRequestDecisionResponse> {
+  return apiPostWithOtp<DeviceRequestDecisionResponse>(
+    `/api/v1/mfa/device-requests/${requestId}/reject`,
+    body,
+    otpCode,
+    cookie,
+  );
 }
 
 // ---- Dispositivos (WU9) ----

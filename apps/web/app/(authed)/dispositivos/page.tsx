@@ -1,10 +1,15 @@
 import { redirect } from 'next/navigation';
-import type { DispositivoStatus } from '@quorum-backoffice/shared';
-import { hasAtLeastRole, ListDispositivosFilter } from '@quorum-backoffice/shared';
+import type { DispositivoStatus, DeviceRequestStatus } from '@quorum-backoffice/shared';
+import {
+  hasAtLeastRole,
+  ListDispositivosFilter,
+  ListDeviceRequestsFilter,
+} from '@quorum-backoffice/shared';
 import type { z } from 'zod';
-import { listDispositivos } from '@/lib/api-client';
+import { listDeviceRequests, listDispositivos } from '@/lib/api-client';
 import { getServerSession, getAuthCookieHeader } from '@/lib/server-session';
 import { DispositivosPageClient } from './_components/dispositivos-page-client';
+import { DeviceRequestsPageClient } from './_components/device-requests-page-client';
 
 const VALID_STATUS: ReadonlySet<DispositivoStatus> = new Set(['active', 'revoked']);
 
@@ -30,10 +35,41 @@ export default async function DispositivosPage({
 }) {
   const user = await getServerSession();
   if (!user) redirect('/login');
-  if (!hasAtLeastRole(user.role, 'operator')) redirect('/dashboard');
-
   const sp = await searchParams;
+  const solicitudes = sp.tab === 'solicitudes';
+  if (solicitudes ? !hasAtLeastRole(user.role, 'auditor') : !hasAtLeastRole(user.role, 'operator'))
+    redirect('/dashboard');
   const cookie = await getAuthCookieHeader();
+  const pendingFilter: z.input<typeof ListDeviceRequestsFilter> = {
+    status: 'pending',
+    page: 1,
+    page_size: 1,
+  };
+  const pendingCount = hasAtLeastRole(user.role, 'auditor')
+    ? (await listDeviceRequests(pendingFilter, cookie)).total
+    : 0;
+  if (solicitudes) {
+    const statuses = new Set<DeviceRequestStatus>(['pending', 'approved', 'rejected', 'expired']);
+    const rawRequestStatus = typeof sp.status === 'string' ? sp.status : 'pending';
+    const status = statuses.has(rawRequestStatus as DeviceRequestStatus)
+      ? (rawRequestStatus as DeviceRequestStatus)
+      : undefined;
+    const parsedPage = Number(typeof sp.page === 'string' ? sp.page : 1);
+    const page = Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+    const pageSize = 20;
+    const list = await listDeviceRequests({ status, page, page_size: pageSize }, cookie);
+    return (
+      <DeviceRequestsPageClient
+        items={list.items}
+        page={list.page}
+        pageSize={list.page_size}
+        total={list.total}
+        status={status ?? 'all'}
+        pendingCount={pendingCount}
+        userRole={user.role}
+      />
+    );
+  }
 
   const rawStatus = typeof sp.status === 'string' ? sp.status : '';
   const rawSearch = typeof sp.search === 'string' ? sp.search : '';
@@ -51,11 +87,30 @@ export default async function DispositivosPage({
   const list = await listDispositivos(filter, cookie);
 
   return (
-    <DispositivosPageClient
-      items={list.items}
-      userRole={user.role}
-      total={list.total}
-      search={rawSearch}
-    />
+    <>
+      <div className="inventory-page pb-0">
+        <div
+          className="mb-6 flex gap-2 border-b border-border"
+          role="tablist"
+          aria-label="Dispositivos"
+        >
+          <a
+            className="border-b-2 border-primary-500 px-4 py-3 text-sm font-semibold text-primary-500"
+            href="/dispositivos"
+          >
+            Inventario
+          </a>
+          <a className="px-4 py-3 text-sm text-text-muted" href="/dispositivos?tab=solicitudes">
+            Solicitudes{pendingCount > 0 ? ` (${pendingCount})` : ''}
+          </a>
+        </div>
+      </div>
+      <DispositivosPageClient
+        items={list.items}
+        userRole={user.role}
+        total={list.total}
+        search={rawSearch}
+      />
+    </>
   );
 }
