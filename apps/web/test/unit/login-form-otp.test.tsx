@@ -65,8 +65,11 @@ describe('LoginFormOtp (single-step username + OTP, gold-box restyle)', () => {
     const otpGroup = screen.getByTestId('login-otp');
     const submit = screen.getByTestId('login-submit') as HTMLButtonElement;
     expect(username).toBeInTheDocument();
-    expect(otpGroup).toBeInTheDocument();
-    expect(getOtpBoxes()).toHaveLength(6);
+    expect(otpGroup).toHaveAccessibleName('Código de acceso de 6 caracteres');
+    const boxes = getOtpBoxes();
+    expect(boxes).toHaveLength(6);
+    expect(boxes[0]).toHaveAccessibleName('Código de acceso de 6 caracteres, carácter 1 de 6');
+    expect(boxes[5]).toHaveAccessibleName('Código de acceso de 6 caracteres, carácter 6 de 6');
     expect(submit).toBeDisabled();
   });
 

@@ -158,7 +158,7 @@ export function DeviceRequestsPageClient({
         </div>
         <div className="mt-4 flex items-center justify-between">
           <span>
-            Mostrando {total ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, total)} de{' '}
+            Mostrando {total ? (page - 1) * pageSize + 1 : 0}-{Math.min(page * pageSize, total)} de{' '}
             {total}
           </span>
           <div className="flex gap-2">

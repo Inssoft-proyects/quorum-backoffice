@@ -43,6 +43,8 @@ interface OtpInputProps {
   id?: string;
   /** Group-level accessible name and hint association. */
   'aria-label'?: string;
+  /** Adds contextual per-cell names for form-specific OTP groups. */
+  contextualCellLabels?: boolean;
   'aria-describedby'?: string;
   /** Optional testid forwarded to the group wrapper. */
   'data-testid'?: string;
@@ -68,6 +70,7 @@ export function OtpInput({
   mode = 'numeric',
   id,
   'aria-label': ariaLabel = 'OTP code',
+  contextualCellLabels = false,
   'aria-describedby': describedBy,
   'data-testid': dataTestId,
   status = 'idle',
@@ -133,11 +136,15 @@ export function OtpInput({
                 autoComplete={isAlpha ? (i === 0 ? 'one-time-code' : undefined) : undefined}
                 maxLength={1}
                 id={i === 0 ? id : undefined}
-                aria-label={`Digit ${i + 1} of ${length}`}
+                aria-label={
+                  contextualCellLabels
+                    ? `${ariaLabel}, carácter ${i + 1} de ${length}`
+                    : `Digit ${i + 1} of ${length}`
+                }
                 aria-invalid={status === 'error' || undefined}
                 aria-describedby={hasMessage ? messageId : undefined}
                 className={cn(
-                  'h-11 w-11 rounded-md border border-border-strong bg-background text-center text-[15px] font-mono uppercase caret-transparent shadow-[0_1px_2px_rgba(0,0,0,0.10)]',
+                  'h-11 w-11 rounded-md border border-[var(--color-control-border)] bg-background text-center text-[15px] font-mono uppercase caret-transparent shadow-[0_1px_2px_rgba(0,0,0,0.10)]',
                   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus:border-focus focus:ring-0',
                   'disabled:opacity-50',
                   status === 'error' && 'border-alert-error-text',

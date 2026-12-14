@@ -37,7 +37,7 @@
   --color-secondary-500: #358456;
   --color-secondary-600: #133217;
   --color-text-primary: #292929;
-  --color-text-muted: #6f6f6f;
+  --color-text-muted: #595959;
   --color-text-muted-bold: #5f5f5f;
   --color-feedback-success: #03bb35;
   --color-success-bg: #e9f8ee;
@@ -56,11 +56,14 @@
   --color-disabled-text: #666666;
   --color-text-muted-strong: #555555;
   --color-focus-ring: #005fcc;
+  --color-table-hover: #fafcfa;
+  --color-ink: #212121;
+  --color-control-border: #767676;
 
   --color-background: #ffffff;
   --color-foreground: var(--color-text-primary);
   --color-border: #d9dfd9;
-  --color-input: #e5e5e5;
+  --color-input: #767676;
   --color-ring: var(--color-primary-500);
   --color-card: #ffffff;
   --color-card-foreground: var(--color-text-primary);
@@ -163,7 +166,8 @@
      * `.app-alert` toast is `position: fixed` (`globals.css` line ~576) and
      * floats above the pagination, so it never displaced the page flow;
      * reserving room for it here only opened a dead band. */
-    padding: 0 2rem 0;
+    padding-block: 0;
+    padding-inline: var(--space-8);
     font-family: var(--font-family-base);
     display: flex;
     flex-direction: column;
@@ -770,7 +774,7 @@
   }
 
   .data-table tbody tr:hover {
-    background: #fafcfa;
+    background: var(--color-table-hover);
   }
   .data-table tbody tr:last-child td {
     border-block-end: 0;
@@ -851,7 +855,7 @@
   .sort-button:hover {
     border-color: var(--color-border);
     background: var(--color-background);
-    color: #212121;
+    color: var(--color-ink);
   }
 
   .sort-button:focus-visible {
@@ -862,7 +866,7 @@
   .sort-button.is-active {
     border-color: var(--color-border);
     background: var(--color-background);
-    color: #212121;
+    color: var(--color-ink);
   }
 
   .sort-icon {
@@ -890,12 +894,12 @@
   }
 
   .sort-button[data-sort-direction='ascending'] .sort-icon__arrow--asc {
-    border-block-end-color: #212121;
+    border-block-end-color: var(--color-ink);
     opacity: 1;
   }
 
   .sort-button[data-sort-direction='descending'] .sort-icon__arrow--desc {
-    border-block-start-color: #212121;
+    border-block-start-color: var(--color-ink);
     opacity: 1;
   }
 
@@ -3561,6 +3565,7 @@
   *:focus-visible {
     outline: 2px solid var(--color-focus-ring) !important;
     outline-offset: 2px !important;
+    box-shadow: none !important;
     transition: none !important;
   }
 }
@@ -3590,5 +3595,17 @@
     border-radius: var(--radius-md);
     background: var(--color-background);
     box-shadow: 0 1px 2px rgb(41 41 41 / 6%);
+  }
+}
+
+@media (max-width: 22.5rem) {
+  [data-testid='login-otp'] {
+    gap: 0.25rem;
+  }
+
+  [data-testid='login-otp'] > div,
+  [data-testid='login-otp'] input {
+    width: 2.125rem;
+    height: 2.125rem;
   }
 }

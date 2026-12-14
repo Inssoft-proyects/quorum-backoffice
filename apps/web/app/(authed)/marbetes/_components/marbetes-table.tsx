@@ -248,7 +248,7 @@ export function MarbetesTable({ items, userRole, onDelete, onEdit, isPending, re
                     ) : null}
                     {/* Render an empty td to preserve grid columns when
                      * there are no admin actions (operator row). */}
-                    {!(canManage && !m.deletedAt) ? <span aria-hidden="true">—</span> : null}
+                    {!(canManage && !m.deletedAt) ? <span aria-hidden="true">-</span> : null}
                   </td>
                 </tr>
               );
