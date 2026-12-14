@@ -34,6 +34,32 @@
 @theme {
   --color-primary-500: #ab8620;
   --color-primary-600: #8f6e18;
+  /* 4.76:1 against white: carries white button labels at AA. */
+  --color-primary-700: #6f5510;
+  --color-white: #ffffff;
+  --color-shadow-4: rgb(41 41 41 / 4%);
+  --color-shadow-6: rgb(41 41 41 / 6%);
+  --color-shadow-8: rgb(41 41 41 / 8%);
+  --color-shadow-12: rgb(41 41 41 / 12%);
+  --color-shadow-16: rgb(41 41 41 / 16%);
+  --color-shadow-18: rgb(41 41 41 / 18%);
+  --color-shade-5: rgb(0 0 0 / 5%);
+  --color-shade-6: rgb(0 0 0 / 6%);
+  --color-shade-10: rgb(0 0 0 / 10%);
+  --color-shade-12: rgb(0 0 0 / 12%);
+  --color-shade-18: rgb(0 0 0 / 18%);
+  --color-secondary-ring: rgb(53 132 86 / 14%);
+  --color-secondary-hover: rgb(53 132 86 / 12%);
+  --color-secondary-border: rgb(53 132 86 / 32%);
+  --color-assigned-tint: rgb(39 86 111 / 5%);
+  --color-on-dark-88: rgb(255 255 255 / 88%);
+  --color-on-dark-70: rgb(255 255 255 / 70%);
+  --color-on-dark-22: rgb(255 255 255 / 22%);
+  --color-neutral-tint: rgb(166 166 166 / 8%);
+  --color-focus-halo: rgb(0 95 204 / 18%);
+  --color-illustration-fill-soft: #e4ebe8;
+  --color-illustration-fill-mid: #c8cfcb;
+  --color-illustration-stroke: #7c8580;
   --color-secondary-500: #358456;
   --color-secondary-600: #133217;
   --color-text-primary: #292929;
@@ -90,7 +116,7 @@
  * Triggered by the `.dark` class on <html>. WU1b wires the toggle.
  */
 @layer base {
-  .dark {
+  html[data-theme='dark'] {
     --color-background: #1a1a1a;
     --color-foreground: #f5f5f5;
     --color-border: #404040;
@@ -140,6 +166,15 @@
     overflow-x: clip;
     background-color: var(--color-page);
     color: var(--color-foreground);
+  }
+
+  html {
+    scrollbar-color: var(--color-text-muted) var(--color-page);
+  }
+
+  ::selection {
+    background-color: var(--color-secondary-600);
+    color: var(--color-white);
   }
 
   body {
@@ -284,12 +319,11 @@
     color: var(--color-text-primary);
     text-align: left;
     box-shadow:
-      0 0.0625rem 0.125rem rgb(41 41 41 / 8%),
-      0 0.25rem 1rem rgb(41 41 41 / 6%);
+      0 0.0625rem 0.125rem var(--color-shadow-8),
+      0 0.25rem 1rem var(--color-shadow-6);
     cursor: pointer;
     transition:
-      border-color 160ms ease,
-      box-shadow 160ms ease;
+      border-color 160ms ease;
   }
 
   .metric-card:hover {
@@ -312,21 +346,12 @@
 
   /* Attention card (with `pills`): the meta row turns into a 2-col
    * pills grid; the bar still renders below it. */
-  .metric-card--attention .metric-card__meta {
-    width: 100%;
-    max-width: 260px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 0.25rem;
-    padding: 0;
-    background: transparent;
-    border-radius: 0;
-  }
+  .metric-card--attention .metric-card__meta,
   .metric-card--attention[aria-pressed='true'] .metric-card__meta {
     width: 100%;
-    max-width: 260px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    max-width: 100%;
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.25rem;
     padding: 0;
     background: transparent;
@@ -363,7 +388,7 @@
     border: 1px solid var(--color-border);
     border-radius: 999px;
     padding: 0.125rem 0.6rem;
-    background: rgb(39 86 111 / 5%);
+    background: var(--color-assigned-tint);
     color: var(--color-text-muted);
     font-size: 0.75rem;
     font-weight: 700;
@@ -445,7 +470,7 @@
   }
 
   .metric-card[aria-pressed='true'] .metric-card__label {
-    color: rgb(255 255 255 / 88%);
+    color: var(--color-on-dark-88);
   }
 
   .metric-card[aria-pressed='true'] .metric-card__value {
@@ -453,7 +478,7 @@
   }
 
   .metric-card[aria-pressed='true'] .metric-card__ratio {
-    color: rgb(255 255 255 / 88%);
+    color: var(--color-on-dark-88);
   }
 
   .metric-card[aria-pressed='true'] .metric-card__meta {
@@ -490,7 +515,7 @@
   }
 
   .metric-card[aria-pressed='true'] .metric-card__filter-chip {
-    border-color: rgb(255 255 255 / 70%);
+    border-color: var(--color-on-dark-70);
     background: var(--color-background);
     color: var(--color-secondary-600);
   }
@@ -513,7 +538,7 @@
    * "assigned" segment colour disappear into it. A translucent track keeps
    * the proportion readable without changing the segment palette. */
   .metric-card[aria-pressed='true'] .metric-bar {
-    background: rgb(255 255 255 / 22%);
+    background: var(--color-on-dark-22);
   }
 
   .metric-bar__seg {
@@ -574,7 +599,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    background: rgb(166 166 166 / 8%);
+    background: var(--color-neutral-tint);
     color: var(--color-assigned-text);
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -594,7 +619,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    background: rgb(39 86 111 / 5%);
+    background: var(--color-assigned-tint);
     color: var(--color-text-muted);
     font-size: 0.75rem;
     font-weight: 500;
@@ -603,7 +628,7 @@
   }
 
   .privacy-chip--revealed {
-    border-color: rgb(53 132 86 / 32%);
+    border-color: var(--color-secondary-border);
     color: var(--color-success-text);
     font-weight: 700;
   }
@@ -632,7 +657,7 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
     gap: 0.75rem;
-    box-shadow: 0 1.25rem 3rem rgb(41 41 41 / 18%);
+    box-shadow: 0 1.25rem 3rem var(--color-shadow-18);
   }
 
   .app-alert--success {
@@ -647,7 +672,7 @@
     display: inline-grid;
     place-items: center;
     background: var(--color-feedback-success);
-    color: #ffffff;
+    color: var(--color-white);
     flex: 0 0 auto;
   }
 
@@ -684,7 +709,7 @@
   }
 
   .app-alert__close:hover {
-    background: rgb(53 132 86 / 12%);
+    background: var(--color-secondary-hover);
   }
 
   .app-alert__close svg {
@@ -699,8 +724,8 @@
     overflow: hidden;
     background: var(--color-background);
     box-shadow:
-      0 0.0625rem 0.125rem rgb(41 41 41 / 8%),
-      0 0.25rem 1rem rgb(41 41 41 / 6%);
+      0 0.0625rem 0.125rem var(--color-shadow-8),
+      0 0.25rem 1rem var(--color-shadow-6);
     /* Allow the shell to host a sticky pagination footer (header +
      * scrollable body + footer). Without these the internal flex
      * children collapse to their content height. */
@@ -945,8 +970,7 @@
     font-weight: 500;
     outline: none;
     transition:
-      border-color 160ms ease,
-      box-shadow 160ms ease;
+      border-color 160ms ease;
   }
 
   .inventory-search__input::placeholder {
@@ -958,8 +982,9 @@
   }
 
   .inventory-search__input:focus-visible {
-    border-color: var(--color-focus);
-    box-shadow: 0 0 0 0.1875rem rgb(0 95 204 / 18%);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
   }
 
   .inventory-search__count {
@@ -1117,8 +1142,7 @@
     font: inherit;
     font-weight: 600;
     transition:
-      border-color 160ms ease,
-      box-shadow 160ms ease;
+      border-color 160ms ease;
   }
 
   .form-field__input--textarea {
@@ -1129,9 +1153,9 @@
   }
 
   .form-field__input:focus {
-    border-color: var(--color-secondary-500);
-    outline: none;
-    box-shadow: 0 0 0 4px rgb(53 132 86 / 14%);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
   }
 
   .form-field__hint {
@@ -1236,8 +1260,7 @@
     transition:
       background-color 160ms ease,
       border-color 160ms ease,
-      color 160ms ease,
-      box-shadow 160ms ease;
+      color 160ms ease;
   }
 
   .row-action:hover {
@@ -1310,8 +1333,7 @@
     transition:
       background-color 160ms ease,
       border-color 160ms ease,
-      color 160ms ease,
-      box-shadow 160ms ease;
+      color 160ms ease;
   }
 
   .admin-action--danger {
@@ -1348,7 +1370,7 @@
 
   .admin-action--reveal:active,
   .admin-action--danger:active {
-    box-shadow: inset 0 0.125rem 0.25rem rgb(41 41 41 / 12%);
+    box-shadow: inset 0 0.125rem 0.25rem var(--color-shadow-12);
   }
 
   .admin-action__icon {
@@ -1397,8 +1419,7 @@
     font-weight: 600;
     cursor: pointer;
     transition:
-      border-color 160ms ease,
-      box-shadow 160ms ease;
+      border-color 160ms ease;
   }
 
   .custom-select__trigger:hover {
@@ -1412,9 +1433,9 @@
 
   .custom-select__trigger:focus-visible,
   .custom-select__trigger[aria-expanded='true'] {
-    border-color: var(--color-secondary-500);
-    outline: none;
-    box-shadow: 0 0 0 4px rgb(53 132 86 / 14%);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
   }
 
   .custom-select__chevron {
@@ -1443,7 +1464,7 @@
     display: grid;
     gap: 0.25rem;
     background: var(--color-background);
-    box-shadow: 0 0.5rem 1.5rem rgb(41 41 41 / 16%);
+    box-shadow: 0 0.5rem 1.5rem var(--color-shadow-16);
     list-style: none;
     max-height: 15rem;
     overflow: auto;
@@ -1544,8 +1565,8 @@
       overflow: hidden;
       background: var(--color-background);
       box-shadow:
-        0 0.0625rem 0.125rem rgb(41 41 41 / 8%),
-        0 0.25rem 1rem rgb(41 41 41 / 6%);
+        0 0.0625rem 0.125rem var(--color-shadow-8),
+        0 0.25rem 1rem var(--color-shadow-6);
     }
     .data-table tbody tr:hover {
       background: var(--color-background);
@@ -1567,7 +1588,6 @@
       font-size: 0.75rem;
       font-weight: 700;
       text-align: start;
-      text-transform: uppercase;
     }
     .data-table td > * {
       min-width: 0;
@@ -1715,13 +1735,12 @@
     transition:
       background-color 160ms ease,
       border-color 160ms ease,
-      color 160ms ease,
-      box-shadow 160ms ease;
+      color 160ms ease;
   }
 
   .btn--primary {
     background: var(--color-secondary-500);
-    color: #ffffff;
+    color: var(--color-white);
     border-color: var(--color-secondary-500);
   }
   .btn--primary:hover {
@@ -1797,14 +1816,13 @@
     background: var(--color-background);
     transition:
       border-color 160ms ease,
-      background-color 160ms ease,
-      box-shadow 160ms ease;
+      background-color 160ms ease;
   }
 
   .bulk-upload__dropzone.is-dragging {
     border-color: var(--color-secondary-500);
     background: var(--color-success-bg);
-    box-shadow: 0 0 0 0.25rem rgb(53 132 86 / 14%);
+    box-shadow: 0 0 0 0.25rem var(--color-secondary-ring);
   }
 
   .bulk-upload__dropzone.is-error {
@@ -1813,7 +1831,7 @@
 
   .bulk-upload__dropzone:has(.bulk-upload__file-input:focus-visible) {
     border-color: var(--color-secondary-500);
-    box-shadow: 0 0 0 0.25rem rgb(53 130 86 / 14%);
+    box-shadow: 0 0 0 0.25rem var(--color-secondary-ring);
   }
 
   .bulk-upload__empty-state,
@@ -2152,14 +2170,14 @@
 
   /* .xlsx illustration (port of canon SVG paint layers) */
   .bulk-upload__xlsx-page {
-    fill: #e4ebe8;
-    stroke: #7c8580;
+    fill: var(--color-illustration-fill-soft);
+    stroke: var(--color-illustration-stroke);
     stroke-width: 1.5;
     stroke-linejoin: round;
   }
   .bulk-upload__xlsx-fold {
-    fill: #c8cfcb;
-    stroke: #7c8580;
+    fill: var(--color-illustration-fill-mid);
+    stroke: var(--color-illustration-stroke);
     stroke-width: 1.5;
     stroke-linejoin: round;
   }
@@ -2169,7 +2187,7 @@
   }
   .bulk-upload__xlsx-grid {
     fill: none;
-    stroke: #7c8580;
+    stroke: var(--color-illustration-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
     stroke-width: 2;
@@ -2621,6 +2639,7 @@
     color: var(--color-text-muted);
     cursor: pointer;
     font-weight: 700;
+    white-space: nowrap;
   }
   .assignment-tab:hover {
     color: var(--color-text-primary);
@@ -2682,7 +2701,7 @@
     border: 0.0625rem solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-background);
-    box-shadow: 0 0.125rem 0.5rem rgb(41 41 41 / 4%);
+    box-shadow: 0 0.125rem 0.5rem var(--color-shadow-4);
   }
   .assignment-selection-copy {
     display: grid;
@@ -2817,7 +2836,6 @@
     color: var(--color-text-muted-strong);
     font-size: var(--font-size-xs);
     font-weight: 700;
-    text-transform: uppercase;
   }
   .assignment-review__row {
     border-block-start: 0.0625rem solid var(--color-border);
@@ -2868,7 +2886,7 @@
   .assignment-review__search:focus-visible {
     border-color: var(--color-secondary-500);
     outline: none;
-    box-shadow: 0 0 0 0.25rem rgb(53 132 86 / 14%);
+    box-shadow: 0 0 0 0.25rem var(--color-secondary-ring);
   }
 
   /* Override the menu positioning so the dropdown can use fixed
@@ -2996,10 +3014,11 @@
       width: 100%;
     }
     .assignment-tabs {
-      gap: var(--space-3);
+      gap: var(--space-2);
+      overflow-x: auto;
     }
     .assignment-tab {
-      flex: 1;
+      flex: 1 0 auto;
     }
     .assignment-review__header {
       display: none;
@@ -3088,15 +3107,14 @@
     font-weight: 500;
     line-height: 1.2;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 12%),
-      0 1px 2px rgb(0 0 0 / 6%);
+      0 0 0 1px var(--color-shade-12),
+      0 1px 2px var(--color-shade-6);
     transition:
       background-color 150ms ease,
       border-color 150ms ease,
       color 150ms ease,
       filter 150ms ease,
-      transform 120ms ease,
-      box-shadow 150ms ease;
+      transform 120ms ease;
   }
   .btn:hover {
     filter: brightness(0.98);
@@ -3108,7 +3126,7 @@
   .btn--primary {
     background: var(--color-primary-500);
     border-color: var(--color-primary-500);
-    color: #ffffff;
+    color: var(--color-white);
   }
   .btn--primary:hover {
     background: var(--color-primary-600);
@@ -3154,8 +3172,8 @@
     font-size: 0.75rem;
     font-weight: 500;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 6%),
-      0 1px 2px rgb(0 0 0 / 5%);
+      0 0 0 1px var(--color-shade-6),
+      0 1px 2px var(--color-shade-5);
     transition:
       background-color 150ms ease,
       border-color 150ms ease,
@@ -3211,8 +3229,8 @@
     font-size: 0.6875rem;
     font-weight: 500;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 6%),
-      0 1px 2px rgb(0 0 0 / 5%);
+      0 0 0 1px var(--color-shade-6),
+      0 1px 2px var(--color-shade-5);
     transition:
       background-color 150ms ease,
       border-color 150ms ease,
@@ -3271,14 +3289,13 @@
     font-size: 0.8125rem;
     font-weight: 500;
     box-shadow:
-      0 1px 2px rgb(0 0 0 / 10%),
-      0 0 0 1px rgb(0 0 0 / 12%);
+      0 1px 2px var(--color-shade-10),
+      0 0 0 1px var(--color-shade-12);
   }
   .form-field__input:focus {
-    border-color: var(--color-primary-500);
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 10%),
-      0 0 0 2px var(--color-primary-500);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
   }
   .form-field__input--textarea {
     min-height: 6.75rem;
@@ -3300,8 +3317,8 @@
     font-size: 0.8125rem;
     font-weight: 500;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 12%),
-      0 1px 2px rgb(0 0 0 / 6%);
+      0 0 0 1px var(--color-shade-12),
+      0 1px 2px var(--color-shade-6);
   }
   .custom-select__trigger:hover {
     border-color: var(--color-border);
@@ -3309,28 +3326,26 @@
   }
   .custom-select__trigger:focus-visible,
   .custom-select__trigger[aria-expanded='true'] {
-    border-color: var(--color-primary-500);
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 10%),
-      0 0 0 2px var(--color-primary-500);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
   }
 
   /* ----- Search shell ----- */
   .inventory-search__input {
     min-height: 2.5rem;
-    border: 1px solid var(--color-border);
+    border: 1px solid var(--color-control-border);
     border-radius: var(--radius-md);
     font-size: 0.8125rem;
     font-weight: 500;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 12%),
-      0 1px 2px rgb(0 0 0 / 6%);
+      0 0 0 1px var(--color-shade-12),
+      0 1px 2px var(--color-shade-6);
   }
   .inventory-search__input:hover {
-    border-color: var(--color-border);
+    border-color: var(--color-secondary-500);
   }
   .inventory-search__input:focus-visible {
-    border-color: var(--color-focus-ring);
     outline: 2px solid var(--color-focus-ring);
     outline-offset: 2px;
     box-shadow: none;
@@ -3472,8 +3487,8 @@
     font-size: 0.8125rem;
     font-weight: 500;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 10%),
-      0 8px 24px -8px rgb(0 0 0 / 18%);
+      0 0 0 1px var(--color-shade-10),
+      0 8px 24px -8px var(--color-shade-18);
   }
 }
 
@@ -3594,7 +3609,7 @@
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-background);
-    box-shadow: 0 1px 2px rgb(41 41 41 / 6%);
+    box-shadow: 0 1px 2px var(--color-shadow-6);
   }
 }
 
@@ -3607,5 +3622,16 @@
   [data-testid='login-otp'] input {
     width: 2.125rem;
     height: 2.125rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

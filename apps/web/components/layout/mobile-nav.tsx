@@ -71,7 +71,7 @@ export function MobileNav({ user }: { user: MeResponse }) {
                 onClick={() => setOpen(false)}
                 className={cn(
                   'rounded-md px-3 py-2 text-sm text-text-primary transition-colors',
-                  'hover:bg-muted hover:text-primary-500',
+                  'hover:bg-muted hover:text-primary-700',
                 )}
                 data-testid={`mobile-nav-link-${item.href.replace('/', '')}`}
               >

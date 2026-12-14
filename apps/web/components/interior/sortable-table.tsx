@@ -263,7 +263,7 @@ export function SortableTable<T>({
                 >
                   {column.sortable === false ? (
                     <span
-                      className={`block truncate px-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-muted  ${
+                      className={`block truncate px-1.5 text-[11px] font-semibold text-text-muted  ${
                         end ? 'text-right' : ''
                       }`}
                     >
@@ -278,7 +278,7 @@ export function SortableTable<T>({
                       }`}
                     >
                       <span
-                        className={`truncate text-[11px] font-semibold uppercase tracking-[0.08em] ${
+                        className={`truncate text-[11px] font-semibold ${
                           active
                             ? 'text-text-primary '
                             : 'text-text-muted group-hover:text-text-primary  '
