@@ -180,7 +180,7 @@ export function MarbetesTable({ items, userRole, onDelete, onEdit, isPending, re
                         <span className="text-xs text-text-muted">{m.student.email}</span>
                       </div>
                     ) : (
-                      <span className="text-text-muted">—</span>
+                      <span className="text-text-muted">Sin estudiante asignado</span>
                     )}
                   </td>
                   <td
