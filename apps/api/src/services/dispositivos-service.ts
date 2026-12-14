@@ -81,7 +81,10 @@ export class DispositivosService {
     this.repo = new PgDispositivoRepo(deps.pool);
     this.otp = deps.otp;
     this.log = deps.log;
-    this.tx = deps.tx ?? ((fn) => this.runLocalTx(fn));
+    const poolTx = (deps.pool as unknown as {
+      tx?: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
+    }).tx;
+    this.tx = deps.tx ?? poolTx ?? ((fn) => this.runLocalTx(fn));
     this.decider =
       deps.pendingRequestDecider ??
       new DeviceRequestAdminService({
@@ -176,61 +179,63 @@ export class DispositivosService {
   ): Promise<DispositivoDetailResponse> {
     const otpResult = await this.verifyOtp(actor, 'dispositivo.create', otpCode);
 
-    const existing = await this.repo.findBySerialNumber(req.serialNumber);
-    if (existing) {
-      if (existing.status === 'active') {
-        throw AppError.conflict(`serial_number '${req.serialNumber}' already exists`);
-      }
-      const before = this.repo.toResponse(existing);
-      const row = await this.repo.reactivate(existing.id, {
-        brand: req.brand ?? null,
-        model: req.model ?? null,
-      });
-      if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
+    return this.tx(async (client) => {
+      await new PgDeviceRequestRepo(client).lockSerial(req.serialNumber);
+      const repo = new PgDispositivoRepo(client);
+      const existing = await repo.findBySerialNumber(req.serialNumber);
+      if (existing) {
+        if (existing.status === 'active') {
+          throw AppError.conflict(`serial_number '${req.serialNumber}' already exists`);
+        }
+        const before = repo.toResponse(existing);
+        const row = await repo.reactivate(existing.id, {
+          brand: req.brand ?? null,
+          model: req.model ?? null,
+        });
+        if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
 
-      const audit = new AuditService(this.deps.pool);
-      await audit.write({
+        await new AuditService(client).write({
+          actorId: actor,
+          action: 'dispositivo.reactivate',
+          entityType: 'dispositivo',
+          entityId: String(row.id),
+          beforeJson: before,
+          afterJson: repo.toResponse(row),
+          otpId: otpResult.otpId,
+          ip: meta.ip ?? null,
+          userAgent: meta.userAgent ?? null,
+        });
+        return this.toDetail(row);
+      }
+
+      let row;
+      try {
+        row = await repo.insert({
+          serialNumber: req.serialNumber,
+          brand: req.brand ?? null,
+          model: req.model ?? null,
+          createdBy: actor,
+        });
+      } catch (err) {
+        const e = err as { code?: string };
+        if (e.code === '23505') {
+          throw AppError.conflict(`serial_number '${req.serialNumber}' already exists`);
+        }
+        throw err;
+      }
+
+      await new AuditService(client).write({
         actorId: actor,
-        action: 'dispositivo.reactivate',
+        action: 'dispositivo.create',
         entityType: 'dispositivo',
         entityId: String(row.id),
-        beforeJson: before,
-        afterJson: this.repo.toResponse(row),
+        afterJson: repo.toResponse(row),
         otpId: otpResult.otpId,
         ip: meta.ip ?? null,
         userAgent: meta.userAgent ?? null,
       });
       return this.toDetail(row);
-    }
-
-    let row;
-    try {
-      row = await this.repo.insert({
-        serialNumber: req.serialNumber,
-        brand: req.brand ?? null,
-        model: req.model ?? null,
-        createdBy: actor,
-      });
-    } catch (err) {
-      const e = err as { code?: string };
-      if (e.code === '23505') {
-        throw AppError.conflict(`serial_number '${req.serialNumber}' already exists`);
-      }
-      throw err;
-    }
-
-    const audit = new AuditService(this.deps.pool);
-    await audit.write({
-      actorId: actor,
-      action: 'dispositivo.create',
-      entityType: 'dispositivo',
-      entityId: String(row.id),
-      afterJson: this.repo.toResponse(row),
-      otpId: otpResult.otpId,
-      ip: meta.ip ?? null,
-      userAgent: meta.userAgent ?? null,
     });
-    return this.toDetail(row);
   }
 
   /**
@@ -251,31 +256,35 @@ export class DispositivosService {
     actorId: string,
     _meta: RequestMeta = {},
   ): Promise<DispositivoDetailResponse> {
-    const existing = await this.repo.findBySerialNumber(input.serialNumber);
-    if (existing?.status === 'active') return this.toDetail(existing);
-    if (existing) {
-      const row = await this.repo.reactivate(existing.id, {
-        brand: input.brand ?? null,
-        model: input.model ?? null,
-      });
-      if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
-      return this.toDetail(row);
-    }
-    try {
-      const row = await this.repo.insert({
-        serialNumber: input.serialNumber,
-        brand: input.brand ?? null,
-        model: input.model ?? null,
-        createdBy: actorId,
-      });
-      return this.toDetail(row);
-    } catch (err) {
-      if ((err as { code?: string }).code === '23505') {
-        // Deliberately generic: the serial must never reach an error envelope.
-        throw AppError.conflict('dispositivo registration conflict');
+    return this.tx(async (client) => {
+      await new PgDeviceRequestRepo(client).lockSerial(input.serialNumber);
+      const repo = new PgDispositivoRepo(client);
+      const existing = await repo.findBySerialNumber(input.serialNumber);
+      if (existing?.status === 'active') return this.toDetail(existing);
+      if (existing) {
+        const row = await repo.reactivate(existing.id, {
+          brand: input.brand ?? null,
+          model: input.model ?? null,
+        });
+        if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
+        return this.toDetail(row);
       }
-      throw err;
-    }
+      try {
+        const row = await repo.insert({
+          serialNumber: input.serialNumber,
+          brand: input.brand ?? null,
+          model: input.model ?? null,
+          createdBy: actorId,
+        });
+        return this.toDetail(row);
+      } catch (err) {
+        if ((err as { code?: string }).code === '23505') {
+          // Deliberately generic: the serial must never reach an error envelope.
+          throw AppError.conflict('dispositivo registration conflict');
+        }
+        throw err;
+      }
+    });
   }
 
   async update(
@@ -316,7 +325,16 @@ export class DispositivosService {
     serialNumber: string,
     otpCode: string | undefined,
     meta: RequestMeta = {},
-  ): Promise<{ devices_deleted: number; requests_deleted: number; events_deleted: number }> {
+  ): Promise<{
+    devices_deleted: number;
+    requests_deleted: number;
+    events_deleted: number;
+    assignments_deleted: number;
+    enrollment_devices_deleted: number;
+    push_installations_deleted: number;
+    sessions_device_id_unbound: number;
+    requests_device_id_unbound: number;
+  }> {
     const otpResult = await this.verifyOtp(actor, 'dispositivo.purge', otpCode);
     return this.tx(async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtext(lower(btrim($1))))', [serialNumber]);
@@ -333,6 +351,47 @@ export class DispositivosService {
         throw AppError.notFound(`serial_number '${serialNumber}' not found`);
       }
       const requestIds = requests.rows.map((row) => row.request_id);
+      const deviceIds = devices.rows.map((row) => row.id);
+      const idsByDeviceIds = async (
+        table: string,
+        column: string,
+        idExpr = 'id::text',
+      ): Promise<string[]> => {
+        if (deviceIds.length === 0) return [];
+        const result = await client.query<{ id: string }>(
+          `SELECT ${idExpr} AS id FROM ${table} WHERE ${column} = ANY($1::bigint[]) ORDER BY 1`,
+          [deviceIds],
+        );
+        return result.rows.map((row) => row.id);
+      };
+      const assignmentIds = await idsByDeviceIds('device_assignments', 'dispositivo_id');
+      const enrollmentDeviceIds = await idsByDeviceIds(
+        'device_enrollment_devices',
+        'dispositivo_id',
+      );
+      const pushInstallationIds = await idsByDeviceIds(
+        'push_installations',
+        'device_id',
+        "project_id || ':' || installation_id",
+      );
+      const sessionIdsUnbound = await idsByDeviceIds('sessions', 'device_id');
+      const requestIdsUnbound =
+        deviceIds.length === 0
+          ? []
+          : (
+              await client.query<{ request_id: string }>(
+                `SELECT request_id FROM device_requests
+                  WHERE device_id = ANY($1::bigint[])
+                    AND NOT (lower(btrim(serial_number)) = lower(btrim($2)))
+                  ORDER BY request_id`,
+                [deviceIds, serialNumber],
+              )
+            ).rows.map((row) => row.request_id);
+      const assignmentsDeleted = assignmentIds.length;
+      const enrollmentDevicesDeleted = enrollmentDeviceIds.length;
+      const pushInstallationsDeleted = pushInstallationIds.length;
+      const sessionsDeviceIdUnbound = sessionIdsUnbound.length;
+      const requestsDeviceIdUnbound = requestIdsUnbound.length;
       let eventsDeleted = 0;
       if (requestIds.length > 0) {
         const events = await client.query(
@@ -345,6 +404,21 @@ export class DispositivosService {
         `DELETE FROM device_requests WHERE lower(btrim(serial_number)) = lower(btrim($1))`,
         [serialNumber],
       );
+      if (deviceIds.length > 0) {
+        // Explicit child writes are safe even when the deployed schema has the
+        // documented FK cascades; they also repair old installations where a
+        // CREATE TABLE IF NOT EXISTS migration left a child FK absent.
+        await client.query('DELETE FROM device_assignments WHERE dispositivo_id = ANY($1::bigint[])', [deviceIds]);
+        await client.query('DELETE FROM device_enrollment_devices WHERE dispositivo_id = ANY($1::bigint[])', [deviceIds]);
+        await client.query('DELETE FROM push_installations WHERE device_id = ANY($1::bigint[])', [deviceIds]);
+        await client.query('UPDATE sessions SET device_id = NULL WHERE device_id = ANY($1::bigint[])', [deviceIds]);
+        await client.query(
+          `UPDATE device_requests SET device_id = NULL
+            WHERE device_id = ANY($1::bigint[])
+              AND NOT (lower(btrim(serial_number)) = lower(btrim($2)))`,
+          [deviceIds, serialNumber],
+        );
+      }
       const deletedDevices = await client.query(
         `DELETE FROM dispositivos WHERE lower(btrim(serial_number)) = lower(btrim($1))`,
         [serialNumber],
@@ -356,10 +430,21 @@ export class DispositivosService {
         entityId: devices.rows.map((row) => String(row.id)).join(','),
         afterJson: {
           serial_number: serialNumber,
-          device_ids: devices.rows.map((row) => row.id),
+          device_ids: deviceIds,
+          request_ids: requestIds,
+          assignment_ids: assignmentIds,
+          enrollment_device_ids: enrollmentDeviceIds,
+          push_installation_ids: pushInstallationIds,
+          session_ids_unbound: sessionIdsUnbound,
+          request_ids_unbound: requestIdsUnbound,
           devices_deleted: deletedDevices.rowCount ?? 0,
           requests_deleted: deletedRequests.rowCount ?? 0,
           events_deleted: eventsDeleted,
+          assignments_deleted: assignmentsDeleted,
+          enrollment_devices_deleted: enrollmentDevicesDeleted,
+          push_installations_deleted: pushInstallationsDeleted,
+          sessions_device_id_unbound: sessionsDeviceIdUnbound,
+          requests_device_id_unbound: requestsDeviceIdUnbound,
         },
         otpId: otpResult.otpId,
         ip: meta.ip ?? null,
@@ -369,6 +454,11 @@ export class DispositivosService {
         devices_deleted: deletedDevices.rowCount ?? 0,
         requests_deleted: deletedRequests.rowCount ?? 0,
         events_deleted: eventsDeleted,
+        assignments_deleted: assignmentsDeleted,
+        enrollment_devices_deleted: enrollmentDevicesDeleted,
+        push_installations_deleted: pushInstallationsDeleted,
+        sessions_device_id_unbound: sessionsDeviceIdUnbound,
+        requests_device_id_unbound: requestsDeviceIdUnbound,
       };
     });
   }

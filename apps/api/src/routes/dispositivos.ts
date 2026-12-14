@@ -46,6 +46,11 @@ const PurgeDispositivoResponse = z.object({
   devices_deleted: z.number().int(),
   requests_deleted: z.number().int(),
   events_deleted: z.number().int(),
+  assignments_deleted: z.number().int(),
+  enrollment_devices_deleted: z.number().int(),
+  push_installations_deleted: z.number().int(),
+  sessions_device_id_unbound: z.number().int(),
+  requests_device_id_unbound: z.number().int(),
 });
 const PURGE_ERROR_RESPONSES = {
   400: ErrorEnvelope,

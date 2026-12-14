@@ -5,6 +5,8 @@ import { buildApp } from '../../src/app';
 import { migrate } from '../../src/migrations';
 import { hashMarbeteCode } from '../../src/lib/marbete-code';
 import type { OtpClient } from '../../src/services/otp-client';
+import { DispositivosService } from '../../src/services/dispositivos-service';
+import { PgDeviceRequestRepo } from '../../src/repositories/pg-device-requests';
 
 const TEST_DATABASE_URL =
   process.env['DATABASE_URL_TEST'] ??
@@ -177,8 +179,9 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
   beforeEach(async () => {
     await clearRateKeys();
     await pool.query(
-      'TRUNCATE device_requests, device_request_events, audit_log, device_assignments, dispositivos RESTART IDENTITY CASCADE',
+      'TRUNCATE device_requests, device_request_events, audit_log, device_assignments, device_enrollment_devices, push_installations, dispositivos RESTART IDENTITY CASCADE',
     );
+    await pool.query('UPDATE sessions SET device_id = NULL WHERE device_id IS NOT NULL');
   });
 
   afterAll(async () => {
@@ -214,11 +217,20 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
 
     const result = await purge(`  ${serial.toLowerCase()} `);
     expect(result.statusCode).toBe(200);
-    expect(result.json()).toEqual({ devices_deleted: 1, requests_deleted: 4, events_deleted: 4 });
+    expect(result.json()).toEqual({
+      devices_deleted: 1,
+      requests_deleted: 4,
+      events_deleted: 4,
+      assignments_deleted: 0,
+      enrollment_devices_deleted: 0,
+      push_installations_deleted: 0,
+      sessions_device_id_unbound: 0,
+      requests_device_id_unbound: 0,
+    });
     expect((await pool.query('SELECT id FROM dispositivos WHERE id = $1', [device.rows[0]!.id])).rowCount).toBe(0);
     expect((await pool.query('SELECT request_id FROM device_requests WHERE request_id = ANY($1::uuid[])', [requestIds])).rowCount).toBe(0);
     expect((await pool.query('SELECT id FROM device_request_events WHERE request_id = ANY($1::uuid[])', [requestIds])).rowCount).toBe(0);
-    const audit = await pool.query<{ action: string; after_jsonb: { devices_deleted: number; requests_deleted: number; events_deleted: number; device_ids: number[] } }>(
+    const audit = await pool.query<{ action: string; after_jsonb: { devices_deleted: number; requests_deleted: number; events_deleted: number; device_ids: number[]; request_ids: string[] } }>(
       `SELECT action, after_jsonb FROM audit_log WHERE action = 'dispositivo.purge' AND entity_id = $1`,
       [String(device.rows[0]!.id)],
     );
@@ -226,10 +238,172 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(audit.rows[0]!.after_jsonb).toMatchObject({
       devices_deleted: 1, requests_deleted: 4, events_deleted: 4, device_ids: [device.rows[0]!.id],
     });
+    expect(audit.rows[0]!.after_jsonb.request_ids).toEqual(expect.arrayContaining(requestIds));
 
     const created = await post(CODE, serial);
     expect(created.statusCode).toBe(201);
     expect((created.json() as { status: string }).status).toBe('pending');
+  });
+
+  it('purges case and whitespace variants but preserves an unrelated device', async () => {
+    const serial = 'SN-PURGE-CASE';
+    const inserted = await pool.query<{ id: number; serial_number: string }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES
+         ($1, 'seed'), ($2, 'seed'), ('SN-PURGE-UNRELATED', 'seed') RETURNING id, serial_number`,
+      [serial, `  ${serial.toLowerCase()}  `],
+    );
+    const deviceIds = inserted.rows.filter((row) => row.serial_number !== 'SN-PURGE-UNRELATED').map((row) => row.id);
+    const result = await purge(serial);
+    expect(result.statusCode).toBe(200);
+    expect(result.json()).toMatchObject({ devices_deleted: 2 });
+    const remaining = await pool.query<{ serial_number: string }>(
+      'SELECT serial_number FROM dispositivos ORDER BY serial_number',
+    );
+    expect(remaining.rows).toEqual([{ serial_number: 'SN-PURGE-UNRELATED' }]);
+    const audit = await pool.query<{ after_jsonb: { device_ids: number[] } }>(
+      `SELECT after_jsonb FROM audit_log WHERE action = 'dispositivo.purge' AND after_jsonb->>'serial_number' = $1`,
+      [serial],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]!.after_jsonb.device_ids).toEqual(expect.arrayContaining(deviceIds));
+  });
+
+  it('counts cascaded rows and device-id unbindings in the purge response and audit', async () => {
+    const serial = 'SN-PURGE-CASCADE-COUNTS';
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`, [serial],
+    );
+    const id = device.rows[0]!.id;
+    const marbete = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const user = await pool.query<{ id: number }>(
+      `INSERT INTO users (email, password_hash, role) VALUES ($1, 'unused', 'admin') RETURNING id`,
+      [`purge-cascade-${Date.now()}@example.test`],
+    );
+    const sessionId = `purge-cascade-session-${Date.now()}`;
+    await pool.query(
+      `INSERT INTO sessions (id, user_id, expires_at, device_id)
+       VALUES ($1, $2, now() + interval '1 hour', $3)`, [sessionId, user.rows[0]!.id, id],
+    );
+    const enrollment = await pool.query<{ id: number }>(
+      `INSERT INTO device_enrollments (actor_id, role_at_issue, nonce, expires_at)
+       VALUES ('seed', 'admin', 'nonce', now() + interval '1 hour') RETURNING id`,
+    );
+    await pool.query(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'seed', 'entregado')`,
+      [id, marbete.rows[0]!.id, marbete.rows[0]!.assigned_student_id],
+    );
+    await pool.query(
+      `INSERT INTO device_enrollment_devices (enrollment_id, dispositivo_id, serial_number)
+       VALUES ($1, $2, $3)`, [enrollment.rows[0]!.id, id, serial],
+    );
+    await pool.query(
+      `INSERT INTO push_installations
+         (installation_id, project_id, environment, fcm_token, platform, canvas_user_id, device_id, session_id, expires_at)
+       VALUES ($1, 'purge-test-project', 'test', 'purge-test-fcm-token', 'android', 900002, $2, $3, now() + interval '1 hour')`,
+      ['P'.repeat(32), id, sessionId],
+    );
+
+    const result = await purge(serial);
+    expect(result.statusCode).toBe(200);
+    const counts = {
+      devices_deleted: 1,
+      requests_deleted: 0,
+      events_deleted: 0,
+      assignments_deleted: 1,
+      enrollment_devices_deleted: 1,
+      push_installations_deleted: 1,
+      sessions_device_id_unbound: 1,
+      requests_device_id_unbound: 0,
+    };
+    expect(result.json()).toEqual(counts);
+    expect((await pool.query('SELECT id FROM device_assignments WHERE dispositivo_id = $1', [id])).rowCount).toBe(0);
+    expect((await pool.query('SELECT id FROM device_enrollment_devices WHERE dispositivo_id = $1', [id])).rowCount).toBe(0);
+    expect((await pool.query('SELECT installation_id FROM push_installations WHERE device_id = $1', [id])).rowCount).toBe(0);
+    expect((await pool.query('SELECT device_id FROM sessions WHERE id = $1', [sessionId])).rows).toEqual([{ device_id: null }]);
+    const audit = await pool.query<{ after_jsonb: Record<string, unknown> }>(
+      `SELECT after_jsonb FROM audit_log WHERE action = 'dispositivo.purge' AND entity_id = $1`, [String(id)],
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]!.after_jsonb).toMatchObject(counts);
+    expect(audit.rows[0]!.after_jsonb['device_ids']).toEqual([id]);
+  });
+
+  it('serializes purge with ordinary device creation for the same serial', async () => {
+    const serial = 'SN-PURGE-CREATE-RACE';
+    const service = new DispositivosService({
+      pool: app.pg as unknown as import('pg').Pool,
+      log: app.log,
+      tx: app.pg.tx,
+      otp: { verify: async () => ({ ok: true as const, otpId: OTP_ID }) } as unknown as OtpClient,
+    });
+    const outcomes = await Promise.allSettled([
+      purge(serial),
+      service.create('race-admin', { serialNumber: serial }, '123456'),
+    ]);
+    expect(outcomes.every((outcome) => outcome.status === 'fulfilled')).toBe(true);
+    const finalRows = await pool.query<{ id: number }>(
+      'SELECT id FROM dispositivos WHERE serial_number = $1', [serial],
+    );
+    expect(finalRows.rowCount).toBeLessThanOrEqual(1);
+    const dangling = await pool.query(
+      `SELECT dr.request_id FROM device_requests dr
+        LEFT JOIN dispositivos d ON d.id = dr.device_id
+       WHERE dr.serial_number = $1 AND dr.device_id IS NOT NULL AND d.id IS NULL`, [serial],
+    );
+    expect(dangling.rowCount).toBe(0);
+    // The lock allows either ordering: purge then one created device, or
+    // creation then purge and no device; both must complete without dangling refs.
+  });
+
+  it('does not overwrite a student changed between assignment read and compare-and-set', async () => {
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ('SN-ASSIGNMENT-CAS', 'seed') RETURNING id`,
+    );
+    const marbete = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const other = await pool.query<{ assigned_student_id: number }>(
+      'SELECT assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(OTHER_CODE)],
+    );
+    const assignment = await pool.query<{ id: number }>(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'seed', 'entregado') RETURNING id`,
+      [device.rows[0]!.id, marbete.rows[0]!.id, other.rows[0]!.assigned_student_id],
+    );
+    const client = await pool.connect();
+    try {
+      const wrapped = {
+        query: async (sql: string, params?: unknown[]) => {
+          if (sql.includes('UPDATE device_assignments')) {
+            await pool.query(
+              `UPDATE device_assignments SET student_id = NULL, entregado_por = 'concurrent-operator' WHERE id = $1`,
+              [assignment.rows[0]!.id],
+            );
+          }
+          return client.query(sql, params);
+        },
+      };
+      const repo = new PgDeviceRequestRepo(wrapped as unknown as import('pg').PoolClient);
+      const result = await repo.assignDevice({
+        dispositivoId: device.rows[0]!.id,
+        marbeteId: marbete.rows[0]!.id,
+        studentId: marbete.rows[0]!.assigned_student_id,
+        actor: 'request-operator',
+      });
+      const actual = await pool.query<{ student_id: number | null; entregado_por: string }>(
+        'SELECT student_id, entregado_por FROM device_assignments WHERE id = $1', [assignment.rows[0]!.id],
+      );
+      expect(actual.rows).toEqual([{
+        student_id: null,
+        entregado_por: 'concurrent-operator',
+      }]);
+      expect(result).toMatchObject({ student_id: null });
+    } finally {
+      client.release();
+    }
   });
 
   it('returns 404 for an unknown purge serial and enforces role and OTP', async () => {

@@ -151,7 +151,7 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     const exhausted = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/equipo`, { chain, serial_number: `ENROLL-${Date.now()}-C` });
     expect(exhausted.statusCode).toBe(409); expect(exhausted.json()).toMatchObject({ code: 'deny.registro_agotado' });
 
-    const student = await pool.query<{ id: number }>(`INSERT INTO students_cache (canvas_user_id,full_name,email,is_active) VALUES ($1,'Enrollment student',$2,true) RETURNING id`, [980000 + Math.floor(Math.random()*1000), `enrollment-${Date.now()}@example.test`]);
+    const student = await pool.query<{ id: number }>(`INSERT INTO students_cache (canvas_user_id,full_name,email,is_active,sis_id) VALUES ($1,'Enrollment student',$2,true,$3) RETURNING id`, [980000 + Math.floor(Math.random()*1000), `enrollment-${Date.now()}@example.test`, codes[0]]);
     const codeHash = require('node:crypto').createHash('sha256').update(codes[0]).digest('hex');
     await pool.query(`INSERT INTO marbetes (public_uid,code_hash,status,assigned_student_id,created_by,deleted_at,assigned_at) VALUES ($1,$2,'active',$3,'test',NULL,now())`, [codes[0], codeHash, student.rows[0]!.id]);
     const unregisteredSerial = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: 'never-registered', marbete_code: codes[0] });

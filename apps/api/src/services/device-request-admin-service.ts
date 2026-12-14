@@ -81,6 +81,7 @@ export interface DeviceRequestAdminRepoLike {
     studentId: number | null;
     actor: string;
   }): Promise<{ id: number; marbete_id: number; student_id: number | null } | null>;
+  lockSerial?(serialNumber: string): Promise<void>;
   insertEvent(args: {
     requestId: string;
     fromStatus: EffectiveDeviceRequestStatus | null;
@@ -334,6 +335,7 @@ export class DeviceRequestAdminService {
     const requestId = existing.request_id;
     const wanted: 'approved' | 'rejected' = decision === 'approve' ? 'approved' : 'rejected';
     const txRepo = this.repoFactory(client);
+    await txRepo.lockSerial?.(existing.serial_number);
     let dispositivoId: number | null = null;
 
     if (decision === 'approve') {

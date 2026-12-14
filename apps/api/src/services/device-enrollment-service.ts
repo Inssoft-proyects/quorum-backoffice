@@ -47,6 +47,7 @@ import {
   verifyChain,
 } from '../lib/enrollment-chain';
 import { PgDeviceEnrollmentRepo, type EnrollmentRow } from '../repositories/pg-device-enrollments';
+import { PgDeviceRequestRepo } from '../repositories/pg-device-requests';
 import { PgUserRepo } from '../repositories/pg-users';
 import { EnrollmentQuotaExceededError } from '../repositories/pg-device-enrollments';
 import { DispositivosService } from './dispositivos-service';
@@ -252,10 +253,19 @@ export class DeviceEnrollmentService {
       serialNumber: req.serial_number, brand: req.brand, model: req.model,
     }, row.actor_id, meta);
     try {
-      const result = await this.repo.registerDevice({
+      const register = (repo: EnrollmentRepoLike) => repo.registerDevice({
         enrollmentId: row.id, dispositivoId: device.id, serialNumber: req.serial_number,
         osVersion: req.os_version, appVersion: req.app_version,
       });
+      const result = this.repo instanceof PgDeviceEnrollmentRepo
+        ? await this.withSerialLock(req.serial_number, async (client) => {
+            const exists = await client.query('SELECT 1 FROM dispositivos WHERE id = $1', [device.id]);
+            if (exists.rowCount === 0) {
+              throw AppError.conflict('dispositivo registration conflict');
+            }
+            return register(this.repo);
+          })
+        : await register(this.repo);
       const snapshot = this.quotaSnapshot(result.enrollment);
       if (result.kind === 'already') {
         return { status: 200, body: {
@@ -435,6 +445,36 @@ export class DeviceEnrollmentService {
       throw deny('deny.registro_expirado', 'registro no longer authorized', 410);
     }
     return row;
+  }
+
+  private async withSerialLock<T>(
+    serialNumber: string,
+    fn: (client: pg.PoolClient) => Promise<T>,
+  ): Promise<T> {
+    const runner = this.deps.pool as unknown as {
+      tx?: <R>(callback: (client: pg.PoolClient) => Promise<R>) => Promise<R>;
+      connect?: () => Promise<pg.PoolClient>;
+    };
+    const withLock = async (client: pg.PoolClient): Promise<T> => {
+      await new PgDeviceRequestRepo(client).lockSerial(serialNumber);
+      return fn(client);
+    };
+    if (typeof runner.tx === 'function') return runner.tx(withLock);
+    if (typeof runner.connect !== 'function') {
+      throw AppError.internal('No se pudo procesar la solicitud.');
+    }
+    const client = await runner.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await withLock(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   protected quotaSnapshot(row: EnrollmentRow): { equipos_registrados: number; restantes: number } {

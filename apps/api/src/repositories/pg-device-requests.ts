@@ -473,10 +473,12 @@ export class PgDeviceRequestRepo {
           `UPDATE device_assignments
               SET student_id = $2, entregado_por = $3
             WHERE id = $1 AND estado = 'entregado'
+              AND student_id IS NOT DISTINCT FROM $4
             RETURNING id, marbete_id, student_id`,
-          [current.id, args.studentId, args.actor],
+          [current.id, args.studentId, args.actor, current.student_id],
         );
-        return updated.rows[0] ?? null;
+        if (updated.rows[0]) return updated.rows[0];
+        return this.findCurrentAssignment(args.dispositivoId);
       }
       return current;
     }
