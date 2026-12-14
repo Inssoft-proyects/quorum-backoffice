@@ -72,6 +72,8 @@ export function LoginFormOtp() {
         label="Usuario"
         placeholder="admin"
         data-testid="login-username"
+        className="login-username-field"
+        inputClassName="min-h-[44px] border border-[var(--color-control-border)]"
         value={username}
         onChange={(value) => {
           setUsername(value);
@@ -111,6 +113,7 @@ export function LoginFormOtp() {
           disabled={loading}
           autoFocus={false}
           aria-label="Código de acceso de 6 caracteres"
+          contextualCellLabels
           data-testid="login-otp"
           hint="Código de 6 caracteres alfanuméricos (mayúsculas y dígitos)."
         />

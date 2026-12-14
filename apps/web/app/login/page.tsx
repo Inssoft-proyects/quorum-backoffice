@@ -30,7 +30,7 @@ export default async function LoginPage() {
   return (
     <AuthProvider initialUser={null}>
       <main className="flex min-h-screen items-center justify-center bg-muted px-4 py-12">
-        <Card className="w-full max-w-md shadow-md">
+        <Card className="w-full max-w-md border-[var(--color-control-border)] shadow-md">
           <CardHeader className="items-center gap-3 pb-2 text-center">
             <header className="flex w-full flex-col items-center gap-3 text-center">
               <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary-500 text-white shadow-sm">
