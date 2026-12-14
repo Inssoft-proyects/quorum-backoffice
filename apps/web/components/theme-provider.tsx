@@ -27,16 +27,24 @@ function detectSystem(): Resolved {
 
 function readStoredMode(): Mode {
   if (typeof window === 'undefined') return 'light';
-  const v = window.localStorage.getItem(STORAGE_KEY);
-  if (v === 'light' || v === 'dark' || v === 'system') return v;
+  const bootstrapped = document.documentElement.dataset.themeMode;
+  if (bootstrapped === 'light' || bootstrapped === 'dark' || bootstrapped === 'system') {
+    return bootstrapped;
+  }
+  try {
+    const v = window.localStorage.getItem(STORAGE_KEY);
+    if (v === 'light' || v === 'dark' || v === 'system') return v;
+  } catch {
+    // Storage can be unavailable in restricted browser contexts.
+  }
   return 'light';
 }
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mode, setModeState] = React.useState<Mode>('light');
-  const [systemResolved, setSystemResolved] = React.useState<Resolved>('light');
+  const [mode, setModeState] = React.useState<Mode>(readStoredMode);
+  const [systemResolved, setSystemResolved] = React.useState<Resolved>(detectSystem);
 
   // Hydrate from storage + system preference on mount
   React.useEffect(() => {
@@ -61,7 +69,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setMode = React.useCallback((m: Mode) => {
     setModeState(m);
     if (typeof window !== 'undefined') {
-      window.localStorage.setItem(STORAGE_KEY, m);
+      try {
+        window.localStorage.setItem(STORAGE_KEY, m);
+      } catch {
+        // Keep the in-memory preference when storage is unavailable.
+      }
+      document.documentElement.dataset.themeMode = m;
     }
   }, []);
 

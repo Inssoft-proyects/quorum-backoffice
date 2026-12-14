@@ -62,15 +62,15 @@ export function DeviceRequestsPageClient({
   return (
     <div className="inventory-page">
       <div
-        className="mb-6 flex gap-2 border-b border-border"
+        className="assignment-tabs mb-6 flex gap-2 border-b border-border"
         role="tablist"
         aria-label="Dispositivos"
       >
-        <a className="px-4 py-3 text-sm text-text-muted" href="/dispositivos">
+        <a className="assignment-tab px-4 py-3 text-sm text-text-muted" href="/dispositivos">
           Inventario
         </a>
         <a
-          className="border-b-2 border-primary-500 px-4 py-3 text-sm font-semibold text-primary-500"
+          className="assignment-tab is-active border-b-2 border-primary-500 px-4 py-3 text-sm font-semibold text-primary-500"
           href="/dispositivos?tab=solicitudes"
         >
           Solicitudes{pendingCount > 0 ? ` (${pendingCount})` : ''}
@@ -93,8 +93,9 @@ export function DeviceRequestsPageClient({
             onChange={(e) => update('status', e.target.value)}
           />
         </div>
-        <div className="overflow-x-auto">
-          <table className="inventory-table w-full">
+        <div className="table-shell">
+          <div className="table-scroll">
+          <table className="data-table inventory-table w-full">
             <thead>
               <tr>
                 {[
@@ -163,6 +164,7 @@ export function DeviceRequestsPageClient({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
         <div className="mt-4 flex items-center justify-between">
           <span>

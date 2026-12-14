@@ -41,8 +41,9 @@ interface OtpInputProps {
   mode?: OtpInputMode;
   /** Optional id applied to the FIRST box only. */
   id?: string;
-  /** Group-level aria-label for the digit group. */
+  /** Group-level accessible name and hint association. */
   'aria-label'?: string;
+  'aria-describedby'?: string;
   /** Optional testid forwarded to the group wrapper. */
   'data-testid'?: string;
   /** Marks the group as errored; triggers the single shake. */
@@ -67,6 +68,7 @@ export function OtpInput({
   mode = 'numeric',
   id,
   'aria-label': ariaLabel = 'OTP code',
+  'aria-describedby': describedBy,
   'data-testid': dataTestId,
   status = 'idle',
   errorMessage,
@@ -113,6 +115,7 @@ export function OtpInput({
       <motion.div
         role="group"
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
         data-testid={dataTestId}
         initial={false}
         animate={shaking && !reduced ? { x: [0, -5, 4, -3, 0] } : { x: 0 }}
@@ -124,7 +127,7 @@ export function OtpInput({
           const char = chars[i] ?? '';
           const cell = getCellProps(i);
           return (
-            <div key={i} className="relative h-10 w-10">
+            <div key={i} className="relative h-11 w-11">
               <input
                 {...cell}
                 autoComplete={isAlpha ? (i === 0 ? 'one-time-code' : undefined) : undefined}
@@ -134,8 +137,8 @@ export function OtpInput({
                 aria-invalid={status === 'error' || undefined}
                 aria-describedby={hasMessage ? messageId : undefined}
                 className={cn(
-                  'h-10 w-10 rounded-md border border-border-strong bg-background text-center text-[15px] font-mono uppercase caret-transparent shadow-[0_1px_2px_rgba(0,0,0,0.10)]',
-                  'focus:outline-none focus:border-primary-500 focus:ring-2 focus:ring-primary-500 focus:bg-primary-500/5',
+                  'h-11 w-11 rounded-md border border-border-strong bg-background text-center text-[15px] font-mono uppercase caret-transparent shadow-[0_1px_2px_rgba(0,0,0,0.10)]',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus:border-focus focus:ring-0',
                   'disabled:opacity-50',
                   status === 'error' && 'border-alert-error-text',
                   status === 'success' && 'border-feedback-success',
@@ -186,7 +189,7 @@ export function OtpInput({
             {message}
           </motion.div>
           {status !== 'idle' ? (
-            <span id={messageId} role="status" className="sr-only">
+            <span id={messageId} role={status === 'error' ? 'alert' : 'status'} className="sr-only">
               {message}
             </span>
           ) : null}

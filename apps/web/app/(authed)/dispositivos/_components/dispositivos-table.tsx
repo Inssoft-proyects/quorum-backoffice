@@ -119,10 +119,10 @@ export function DispositivosTable({
                     {d.serialNumber}
                   </td>
                   <td data-label="Marca">
-                    {d.brand ? d.brand : <span className="text-text-muted">—</span>}
+                    {d.brand ? d.brand : <span className="text-text-muted">Sin dato</span>}
                   </td>
                   <td data-label="Modelo">
-                    {d.model ? d.model : <span className="text-text-muted">—</span>}
+                    {d.model ? d.model : <span className="text-text-muted">Sin dato</span>}
                   </td>
                   <td data-label="Estado">
                     <StatusChip variant={chip.variant}>{chip.label}</StatusChip>

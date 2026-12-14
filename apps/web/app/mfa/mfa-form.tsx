@@ -358,6 +358,7 @@ export function MfaForm({ next }: MfaFormProps) {
               disabled={loading}
               autoFocus={false}
               aria-label="Código dinámico de 6 caracteres"
+              aria-describedby="mfa-otp-hint"
               data-testid="mfa-otp"
             />
             <p id="mfa-otp-hint" className="text-center text-xs text-text-muted">

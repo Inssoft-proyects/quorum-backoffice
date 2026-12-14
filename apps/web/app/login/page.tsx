@@ -7,7 +7,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import { Icon } from '@/components/icons';
 
@@ -38,7 +37,9 @@ export default async function LoginPage() {
                 <Icon name="id-card" variant="inherit" size={24} aria-label="InecConecta" />
               </span>
               <div className="space-y-1">
-                <CardTitle className="text-text-primary">InecConecta · Backoffice</CardTitle>
+                <h1 className="m-0 text-lg font-semibold leading-none tracking-tight text-text-primary">
+                  InecConecta · Backoffice
+                </h1>
                 <CardDescription className="text-text-muted">
                   Acceso administrativo
                 </CardDescription>

@@ -54,6 +54,8 @@
   --color-border-strong: #aeb9ae;
   --color-disabled-bg: #e8e8e8;
   --color-disabled-text: #666666;
+  --color-text-muted-strong: #555555;
+  --color-focus-ring: #005fcc;
 
   --color-background: #ffffff;
   --color-foreground: var(--color-text-primary);
@@ -96,6 +98,8 @@
     --color-muted-foreground: #a3a3a3;
     --color-popover: #262626;
     --color-popover-foreground: #f5f5f5;
+    --color-text-muted-strong: #c2c2c2;
+    --color-focus-ring: #78b7ff;
   }
 }
 
@@ -130,6 +134,7 @@
   html,
   body {
     height: 100%;
+    overflow-x: clip;
     background-color: var(--color-page);
     color: var(--color-foreground);
   }
@@ -513,13 +518,8 @@
     /* Animate width changes when the data updates; the
      * reduced-motion guard below drops the transition for users
      * who opt out at the OS level. */
-    transition: width 320ms ease;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .metric-bar__seg {
-      transition: none;
-    }
+    /* Proportion changes apply immediately; avoid animating layout width. */
+    transition: none;
   }
 
   /* ----- Chip / id-badge / privacy-chip ----- */
@@ -619,7 +619,7 @@
     right: 1.5rem;
     bottom: calc(5.5rem + env(safe-area-inset-bottom));
     z-index: 70;
-    width: min(calc(100vw - 2rem), 26.875rem);
+    width: min(calc(100% - 2rem), 26.875rem);
     max-width: 26.875rem;
     border: 1px solid var(--color-secondary-500);
     border-radius: var(--radius-md);
@@ -761,7 +761,8 @@
     color: var(--color-text-muted-strong);
     font-size: 0.75rem;
     font-weight: 700;
-    text-transform: uppercase;
+    text-transform: none;
+    letter-spacing: normal;
   }
 
   .data-table tbody tr {
@@ -842,7 +843,8 @@
     font: inherit;
     font-weight: 700;
     line-height: 1.1;
-    text-transform: uppercase;
+    text-transform: none;
+    letter-spacing: normal;
     white-space: nowrap;
   }
 
@@ -2266,7 +2268,7 @@
     height: 100%;
     border-radius: inherit;
     background: var(--color-secondary-500);
-    transition: width 260ms ease;
+    transition: none;
   }
 
   .bulk-upload__checklist {
@@ -3324,10 +3326,11 @@
     border-color: var(--color-border);
   }
   .inventory-search__input:focus-visible {
-    border-color: var(--color-primary-500);
-    box-shadow:
-      0 1px 2px rgb(0 0 0 / 10%),
-      0 0 0 2px var(--color-primary-500);
+    border-color: var(--color-focus-ring);
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
+    box-shadow: none;
+    transition: none;
   }
   .inventory-search__icon {
     width: 0.875rem;
@@ -3347,7 +3350,12 @@
   .data-table th {
     font-size: 0.6875rem;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: normal;
+    text-transform: none;
+  }
+  .sort-button {
+    letter-spacing: normal;
+    text-transform: none;
   }
   .data-table tbody tr {
     font-size: 0.8125rem;
@@ -3548,6 +3556,12 @@
     font-size: 0.6875rem;
     letter-spacing: -0.01em;
     padding-inline-end: 1.75rem;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-focus-ring) !important;
+    outline-offset: 2px !important;
+    transition: none !important;
   }
 }
 
