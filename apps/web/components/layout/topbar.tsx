@@ -18,7 +18,7 @@ export function Topbar({ user }: { user: MeResponse }) {
         </span>
       </div>
       <div className="flex items-center gap-3">
-        <Badge variant="outline" className="uppercase">{user.role}</Badge>
+        <Badge variant="outline" >{user.role}</Badge>
         <LogoutButton />
       </div>
     </header>

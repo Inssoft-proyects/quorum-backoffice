@@ -60,10 +60,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   const resolved: Resolved = mode === 'system' ? systemResolved : mode;
 
-  // Reflect into the DOM for Tailwind's .dark selector
+  // Reflect into the DOM for Tailwind's .dark selector and for the
+  // token-override block (html[data-theme='dark']).
   React.useEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', resolved === 'dark');
+    root.setAttribute('data-theme', resolved);
   }, [resolved]);
 
   const setMode = React.useCallback((m: Mode) => {

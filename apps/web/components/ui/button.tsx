@@ -36,16 +36,16 @@ import { usePressDepth } from '@/components/interior/press-depth';
  */
 
 const buttonVariants = cva(
-  'relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50',
+  'relative inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:border-transparent disabled:bg-disabled-bg disabled:text-disabled-text disabled:opacity-100',
   {
     variants: {
       variant: {
-        default: 'bg-primary-500 text-white hover:bg-primary-500/90',
+        default: 'bg-primary-700 text-white hover:bg-primary-700/90',
         destructive: 'bg-alert-error-text text-white hover:bg-alert-error-text/90',
         outline: 'border border-border bg-background hover:bg-muted hover:text-text-primary',
         secondary: 'bg-secondary-500 text-white hover:bg-secondary-500/90',
         ghost: 'hover:bg-muted hover:text-text-primary',
-        link: 'text-primary-500 underline-offset-4 hover:underline',
+        link: 'text-primary-700 underline-offset-4 hover:underline',
       },
       size: {
         default: 'h-10 px-4 py-2',

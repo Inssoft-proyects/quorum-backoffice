@@ -143,7 +143,7 @@ export function Sidebar({ user, className, collapsed = false, onToggle }: Sideba
                   collapsed ? 'h-9 w-9 justify-center' : 'gap-2.5 px-3 py-2',
                   active
                     ? 'bg-primary-500/10 font-medium text-primary-600'
-                    : 'font-normal text-text-primary hover:bg-muted hover:text-primary-500',
+                    : 'font-normal text-text-primary hover:bg-muted hover:text-primary-700',
                 )}
               >
                 {active ? (

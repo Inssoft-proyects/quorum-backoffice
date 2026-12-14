@@ -157,7 +157,7 @@ export function Pagination({
                         className={cn(
                           'flex h-8 w-full items-center justify-center rounded-md text-xs tabular-nums outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                           selected
-                            ? 'font-semibold text-primary-500'
+                            ? 'font-semibold text-primary-700'
                             : 'text-text-muted hover:text-text-primary',
                         )}
                       >
