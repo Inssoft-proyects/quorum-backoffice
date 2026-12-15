@@ -1,4 +1,8 @@
-import { buildPushMessage, classifyFcmFailure } from '../../src/lib/fcm-client';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildPushMessage, classifyFcmFailure, FcmClient } from '../../src/lib/fcm-client';
 
 describe('FCM message contract', () => {
   const now = new Date('2026-06-01T10:00:00.000Z');
@@ -18,5 +22,31 @@ describe('FCM message contract', () => {
     expect(classifyFcmFailure(404, { error: { details: [{ errorCode: 'UNREGISTERED' }] } })).toBe('invalid_token');
     expect(classifyFcmFailure(503, {})).toBe('transient');
     expect(classifyFcmFailure(403, {})).toBe('configuration');
+  });
+});
+
+describe('FCM service-account file credentials', () => {
+  const message = buildPushMessage({ type: 'class_reminder', startsAt: new Date('2026-06-01T10:10:00Z'), validUntil: new Date('2026-06-01T10:10:00Z'), now: new Date('2026-06-01T10:00:00Z'), late: false });
+  const accountJson = () => {
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    return JSON.stringify({ client_email: 'svc@inec.invalid', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), project_id: 'project' });
+  };
+  const stubFetcher = () => jest.fn()
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ access_token: 'access-token', expires_in: 3600 }) })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+
+  it('reads the service account from FCM_SERVICE_ACCOUNT_FILE and sends', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fcm-secret-'));
+    const file = join(dir, 'account.json');
+    writeFileSync(file, accountJson(), { mode: 0o600 });
+    const fetcher = stubFetcher();
+    const client = new FcmClient({ FCM_SERVICE_ACCOUNT_FILE: file } as unknown as NodeJS.ProcessEnv, fetcher as unknown as typeof fetch);
+    await client.send({ projectId: 'project', token: 'device-token', message });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails closed with a configuration error when the file is missing or unreadable', async () => {
+    const client = new FcmClient({ FCM_SERVICE_ACCOUNT_FILE: join(tmpdir(), 'does-not-exist-fcm.json') } as unknown as NodeJS.ProcessEnv, stubFetcher() as unknown as typeof fetch);
+    await expect(client.send({ projectId: 'project', token: 'device-token', message })).rejects.toMatchObject({ kind: 'configuration' });
   });
 });

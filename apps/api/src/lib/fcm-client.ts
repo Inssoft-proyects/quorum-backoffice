@@ -1,4 +1,5 @@
 import { createHash, createSign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 export type NoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
 export interface PushMessage { notification: { title: string; body: string }; data: Record<string, string>; android: { ttl: string; priority: 'high'; notification: { channel_id: string } }; apns: { headers: Record<string, string>; payload: { aps: { sound: string } } } }
@@ -37,9 +38,21 @@ export class FcmClient {
     this.oauthUrl = (endpoints.oauthUrl ?? this.env.FCM_OAUTH_URL ?? GOOGLE_OAUTH_URL).replace(/\/+$/, '');
     this.sendUrl = (endpoints.sendUrl ?? this.env.FCM_SEND_URL ?? GOOGLE_SEND_URL).replace(/\/+$/, '');
   }
+  private readServiceAccount(): string | undefined {
+    const inline = this.env.FCM_SERVICE_ACCOUNT_JSON;
+    if (inline) return inline;
+    const file = this.env.FCM_SERVICE_ACCOUNT_FILE;
+    if (!file) return undefined;
+    try {
+      // The service-account JSON may live in a secret file kept outside the repository.
+      return readFileSync(file, 'utf8');
+    } catch {
+      return undefined;
+    }
+  }
   async send(input: FcmSendInput): Promise<void> {
-    const raw = this.env.FCM_SERVICE_ACCOUNT_JSON;
-    if (!raw) throw Object.assign(new Error('FCM credentials are not configured (set FCM_SERVICE_ACCOUNT_JSON).'), { kind: 'configuration' as const });
+    const raw = this.readServiceAccount();
+    if (!raw) throw Object.assign(new Error('FCM credentials are not configured (set FCM_SERVICE_ACCOUNT_JSON or FCM_SERVICE_ACCOUNT_FILE).'), { kind: 'configuration' as const });
     let account: { client_email?: string; private_key?: string; project_id?: string };
     try { account = JSON.parse(raw); } catch { throw Object.assign(new Error('FCM credentials are invalid.'), { kind: 'configuration' as const }); }
     if (!account.client_email || !account.private_key || account.project_id !== input.projectId) throw Object.assign(new Error('FCM credentials are incomplete or do not match the token project.'), { kind: 'configuration' as const });

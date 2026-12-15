@@ -61,6 +61,11 @@ next-env.d.ts
 /playwright/.cache/
 apps/*/test-results/
 
+# Firebase service-account credentials — never commit
+account.json
+service-account*.json
+firebase-adminsdk*.json
+
 # Synthetic seeder outputs (mapping JSON, etc.) — operator-local, may
 # contain real Canvas user ids from the target environment.
 apps/api/scripts/synthetic/out/
