@@ -234,6 +234,24 @@ export class PgDeviceRequestRepo {
     return r.rows[0] ?? null;
   }
 
+  /** Expire the live approval for a serial before a new request is opened. */
+  async expireApprovedBySerial(
+    serialNumber: string,
+    actorId: string,
+  ): Promise<DeviceRequestRow | null> {
+    const r = await this.client.query<DeviceRequestRow>(
+      `UPDATE device_requests dr
+          SET status = 'expired'::device_request_status,
+              decided_at = now(),
+              decided_by = $2
+        WHERE ${SERIAL_MATCH}
+          AND dr.status = 'approved'
+        RETURNING ${ROW_COLUMNS}`,
+      [serialNumber, actorId],
+    );
+    return r.rows[0] ?? null;
+  }
+
   /**
    * The most recent `approved` request for a serial, whatever marbete asked for
    * it. The create path uses it to tell "already authorized for THIS student"

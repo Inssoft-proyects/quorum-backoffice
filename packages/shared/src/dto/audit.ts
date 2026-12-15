@@ -57,11 +57,15 @@ export const AuditAction = z.enum([
   // MFA device requests: the student-initiated device registration
   // queue. 'device_request.create' is written by the student-facing
   // service; 'device_request.approve' / 'device_request.reject' are
-  // written by the administrator decision endpoint. SQL labels added
-  // in migration 0025.
+  // written by the administrator decision endpoint.
+  // 'device_request.expire' is written by the student-facing service
+  // when it supersedes a live approval of a revoked or absent device
+  // before opening a fresh pending request. SQL labels added in
+  // migrations 0025 and 0039.
   'device_request.create',
   'device_request.approve',
   'device_request.reject',
+  'device_request.expire',
   // Device enrollment (registration plane). These describe the administrator-
   // driven flow: open a registro, register a device, deliver it against a
   // marbete, return it, replace a delivery. They are NOT the deprecated

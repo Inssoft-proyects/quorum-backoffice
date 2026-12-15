@@ -121,6 +121,12 @@ function build(overrides: BuildOverrides = {}) {
     }),
     findByRequestId: jest.fn(async () => overrides.stateRow ?? null),
     findApprovedBySerial: jest.fn(async () => overrides.approved ?? null),
+    expireApprovedBySerial: jest.fn(async (_serialNumber, actorId) => {
+      if (!overrides.approved || overrides.approved.status !== 'approved') return null;
+      const expired = row({ ...overrides.approved, status: 'expired', decided_by: actorId });
+      liveBySerial = null;
+      return expired;
+    }),
     findLatestApprovedBySerial: jest.fn(async () => overrides.approvedForMarbete ?? null),
     findCurrentAssignment: jest.fn(async () => overrides.assignment ?? null),
     insertEvent: jest.fn(async (args) => {
@@ -173,6 +179,17 @@ const input = {
 };
 
 describe('MfaDeviceRequestService.create', () => {
+  it('expires a live approval for a revoked device and creates a pending request', async () => {
+    const approved = row({ status: 'approved', marbete_id: 99, student_id: 999 });
+    const b = build({ approved, device: activeDevice({ status: 'revoked', revoked_at: requestedAt }) });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({ status: 'pending', created: true });
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledWith(SERIAL, 'marbete:m-public');
+    expect(b.events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ requestId: approved.request_id, fromStatus: 'approved', toStatus: 'expired', actorId: 'marbete:m-public' }),
+    ]));
+  });
+
   it('creates a pending request and returns its expiry', async () => {
     const b = build();
     const result = await b.service.create(input, { ip: '192.0.2.1' });

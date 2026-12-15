@@ -99,6 +99,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0036_device_requests_contract.sql',
       '0037_device_request_events_repair.sql',
       '0038_audit_action_device_purge.sql',
+      '0039_audit_action_device_request_expire.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -145,6 +146,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0036_device_requests_contract.sql',
       '0037_device_request_events_repair.sql',
       '0038_audit_action_device_purge.sql',
+      '0039_audit_action_device_request_expire.sql',
     ]);
   });
 
@@ -267,7 +269,7 @@ describe('migrations runner (integration, real PG)', () => {
     );
     const labels = actions.rows.map((row) => row.enum_label);
     expect(labels).toEqual(expect.arrayContaining([
-      'device_request.create', 'device_request.approve', 'device_request.reject',
+      'device_request.create', 'device_request.approve', 'device_request.reject', 'device_request.expire',
     ]));
   });
 

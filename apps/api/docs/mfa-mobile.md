@@ -171,8 +171,8 @@ Content-Type: application/json
 }
 ```
 
-- `201 Created`: a new request was created.
-- `200 OK`: an equivalent pending request already exists (idempotent), or the device is already authorized (`status: "approved"`).
+- `201 Created`: a new request was created. If the device is absent or revoked and a live `approved` request exists for its serial, that approval is expired with an event and audit entry in the same transaction before the new `pending` request is created.
+- `200 OK`: an equivalent pending request already exists (idempotent), or the active device is already authorized (`status: "approved"`).
 - `400 validation_error`: invalid request body.
 - `401 deny.marbete_unknown` or `deny.student_inactive`.
 - `409 conflict`: another marbete already holds the pending request for this serial.

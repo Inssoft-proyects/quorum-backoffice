@@ -820,6 +820,65 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(assignments.rowCount).toBe(1);
   });
 
+  it('expires another student’s approval and creates pending for a revoked device', async () => {
+    const serial = 'SN-DEVICE-REQUEST-REVOKED-APPROVED';
+    const otherMarbete = await pool.query<{ id: number }>(
+      'SELECT id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(OTHER_CODE)],
+    );
+    const previous = await pool.query<{ request_id: string }>(
+      `INSERT INTO device_requests (marbete_id, student_id, serial_number, status, decided_by, decided_at)
+       SELECT m.id, m.assigned_student_id, $2, 'approved', 'device-admin', now()
+         FROM marbetes m WHERE m.id = $1 RETURNING request_id`,
+      [otherMarbete.rows[0]!.id, serial],
+    );
+    const oldId = previous.rows[0]!.request_id;
+    await pool.query(
+      `INSERT INTO device_request_events (request_id, from_status, to_status, actor_id)
+       VALUES ($1, NULL, 'approved', 'device-admin')`, [oldId],
+    );
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, status, revoked_at, revoked_reason, created_by)
+       VALUES ($1, 'revoked', now(), 'test', 'seed')`, [serial],
+    );
+
+    const result = await post(CODE, serial);
+    expect(result.statusCode).toBe(201);
+    const freshId = (result.json() as { request_id: string; status: string }).request_id;
+    expect(result.json()).toMatchObject({ status: 'pending' });
+    const previousState = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE request_id = $1', [oldId],
+    );
+    expect(previousState.rows).toEqual([{ status: 'expired' }]);
+    const event = await pool.query<{ from_status: string; to_status: string; actor_id: string }>(
+      `SELECT from_status, to_status, actor_id FROM device_request_events
+        WHERE request_id = $1 AND to_status = 'expired'`, [oldId],
+    );
+    expect(event.rows).toEqual([{
+      from_status: 'approved', to_status: 'expired', actor_id: 'marbete:m-' + hashMarbeteCode(CODE).slice(0, 20),
+    }]);
+    const audit = await pool.query<{ action: string; actor_id: string }>(
+      `SELECT action, actor_id FROM audit_log WHERE action = 'device_request.expire' AND entity_id = $1`, [oldId],
+    );
+    expect(audit.rows).toEqual([{
+      action: 'device_request.expire', actor_id: 'marbete:m-' + hashMarbeteCode(CODE).slice(0, 20),
+    }]);
+    const fresh = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE request_id = $1', [freshId],
+    );
+    expect(fresh.rows).toEqual([{ status: 'pending' }]);
+  });
+
+  it('creates pending for a revoked serial without a live approval', async () => {
+    const serial = 'SN-DEVICE-REQUEST-REVOKED-NO-APPROVAL';
+    await pool.query(
+      `INSERT INTO dispositivos (serial_number, status, revoked_at, revoked_reason, created_by)
+       VALUES ($1, 'revoked', now(), 'test', 'seed')`, [serial],
+    );
+    const result = await post(CODE, serial);
+    expect(result.statusCode).toBe(201);
+    expect(result.json()).toMatchObject({ status: 'pending' });
+  });
+
   it('reactivates a revoked device when the request is approved', async () => {
     const serial = 'SN-DEVICE-REQUEST-REVOKED';
     await pool.query(

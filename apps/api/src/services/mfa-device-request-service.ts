@@ -108,6 +108,7 @@ export interface DeviceRequestRepoLike {
   lockSerial(serialNumber: string): Promise<void>;
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
   findApprovedBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
+  expireApprovedBySerial(serialNumber: string, actorId: string): Promise<DeviceRequestRow | null>;
   findLatestApprovedBySerial(
     serialNumber: string,
     marbeteId: number,
@@ -379,6 +380,38 @@ export class MfaDeviceRequestService {
         // nobody, so claiming `approved` here would hand this student an MFA
         // device it never received. Fall through: the request is created (or the
         // live one answered) and an administrator decides it.
+      }
+
+      // A revoked/absent device cannot exercise an old authorization. Close its
+      // live approval atomically before opening a fresh pending request.
+      const approved = await repo.findApprovedBySerial(input.serialNumber);
+      if (!device || device.status !== 'active' || device.revoked_at !== null) {
+        if (approved) {
+          const expired = await repo.expireApprovedBySerial(
+            input.serialNumber,
+            `marbete:${marbete.public_uid}`,
+          );
+          if (expired) {
+            await repo.insertEvent({
+              requestId: expired.request_id,
+              fromStatus: 'approved',
+              toStatus: 'expired',
+              actorId: `marbete:${marbete.public_uid}`,
+              comment: null,
+            });
+            const audit = new AuditService(client as pg.Pool);
+            await audit.write({
+              actorId: `marbete:${marbete.public_uid}`,
+              // SQL label added by migration 0039; the shared AuditAction union carries it too.
+              action: 'device_request.expire',
+              entityType: 'device_request',
+              entityId: expired.request_id,
+              metadata: { from_status: 'approved', to_status: 'expired' },
+              ip: meta.ip ?? null,
+              userAgent: meta.userAgent ?? null,
+            });
+          }
+        }
       }
 
       // (6) Idempotency: a live pending request for this serial.
