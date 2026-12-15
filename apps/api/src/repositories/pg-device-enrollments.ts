@@ -412,11 +412,31 @@ export class PgDeviceEnrollmentRepo {
     return r.rows[0] ?? null;
   }
 
+  async findCurrentAssignmentByDispositivoForUpdate(dispositivoId: number): Promise<AssignmentRow | null> {
+    const r = await this.client.query<AssignmentRow>(
+      `SELECT * FROM device_assignments
+        WHERE dispositivo_id = $1 AND estado = 'entregado'
+        ORDER BY entregado_en DESC LIMIT 1 FOR UPDATE`,
+      [dispositivoId],
+    );
+    return r.rows[0] ?? null;
+  }
+
   async findCurrentAssignmentByMarbete(marbeteId: number): Promise<AssignmentRow | null> {
     const r = await this.client.query<AssignmentRow>(
       `SELECT * FROM device_assignments
         WHERE marbete_id = $1 AND estado = 'entregado'
         ORDER BY entregado_en DESC LIMIT 1`,
+      [marbeteId],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  async findCurrentAssignmentByMarbeteForUpdate(marbeteId: number): Promise<AssignmentRow | null> {
+    const r = await this.client.query<AssignmentRow>(
+      `SELECT * FROM device_assignments
+        WHERE marbete_id = $1 AND estado = 'entregado'
+        ORDER BY entregado_en DESC LIMIT 1 FOR UPDATE`,
       [marbeteId],
     );
     return r.rows[0] ?? null;

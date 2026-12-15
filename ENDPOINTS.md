@@ -61,7 +61,7 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/dispositivos/registros/{id}/cerrar`     | Admin session                                | Close registration.                  |
 | DELETE | `/api/v1/dispositivos/registros/{id}`            | Admin session                                | Revoke registration.                 |
 | POST   | `/api/v1/dispositivos/registros/{id}/equipo`     | No session; chain                            | Register device from its mobile app. |
-| POST   | `/api/v1/dispositivos/registros/{id}/asignacion` | No session; chain                            | Record delivery with the chain (E3). |
+| POST   | `/api/v1/dispositivos/registros/{id}/asignacion` | No session; chain                            | Record delivery with the chain (E3); atomically reassigns an already assigned device. |
 | POST   | `/api/v1/dispositivos/{id}/asignaciones`         | Admin session + OTP (`dispositivo.entregar`) | Deliver from the backoffice (E3'); atomically reassigns an already assigned device. |
 | DELETE | `/api/v1/dispositivos/{id}/asignaciones/actual`  | Admin session + OTP (`dispositivo.devolver`) | Return the current delivery (E4).    |
 | GET    | `/api/v1/dispositivos/{id}/asignaciones`         | Auditor session                              | Delivery history of one device.      |
