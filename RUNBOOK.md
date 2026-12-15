@@ -720,17 +720,33 @@ OTP service ships its own `/healthz`.
 
 ## Web lint status
 
-The `apps/web` project does not currently run ESLint as part of `npm
-run lint`. Reason: Next.js 16 (installed at 16.3.5) removed the
-`next lint` command entirely. The web lint script currently delegates
-to `tsc --noEmit` (TypeScript) which catches type errors but not
-style/lint issues.
+`apps/web` runs ESLint through `npm run lint -w @quorum-backoffice/web` (`eslint . --ext
+.ts,.tsx,.js,.jsx --max-warnings=9999`). As of the round 3 UI release it still reports **12
+pre-existing errors** (unused imports/vars in e2e and component files, unrelated to the UI
+work) and 3 warnings; no new errors were introduced by the UI rounds. Cleaning those 12
+errors is an optional follow-up in a separate commit.
 
-When the project adds ESLint (a future polish WU), update the script
-in `apps/web/package.json` from the `tsc --noEmit` placeholder to the
-appropriate ESLint invocation (likely `eslint .` with a flat
-`eslint.config.js` at the web root, plus the `eslint-config-next`
-package for Next.js-aware rules).
+## UI/UX rounds (Hallmark 2.0.0 + Taste Skill 2.5.1)
+
+UI-only rounds (no API, auth, routes or business-logic changes; shadcn/ui components, Tailwind
+4 tokens; `quorum-backoffice` defaults to the light theme for end users, with the theme
+toggle and saved preference preserved).
+
+| Round | `origin/main` | BUILD_ID | Rollback |
+|---|---|---|---|
+| 1 | `6a3864f` | `yqUqIFFyj3ygHm8BMb8KD` | — |
+| 2 | `9a54548` | `sksNGRWAxth0RLC3JTSK4` | `.next.rollback-20261214-224614` |
+| 3 | `aa69a3a` | `lL_PRFmtqTm2Kk7MWGl8Q` | `.next.rollback-20261214-234824` |
+
+Round 3 included the authenticated audit (admin test session; login is username + OTP) and the
+resulting fixes: instant outline focus rings, contrast tokens for primary/disabled buttons and
+field edges (`--color-control-border`), attention pills without clipping, assignment tabs that do
+not wrap at 320px, sentence-case labels, a `prefers-reduced-motion` block, color/shadow tokens
+extracted from component CSS and a recognisable dark token block (`html[data-theme='dark']`).
+Post-deploy check: `scripts/smoke-post-deploy.sh` 6/6 PASS.
+
+The audit reports (rondas 0–3) are versioned in `docs/informes/hallmark-interfaz-usuario.md` and
+`docs/informes/taste-interfaz-usuario.md`.
 
 ## Historical VPS deployment with nginx (retired; current production uses k3s)
 
