@@ -27,11 +27,12 @@ function build(overrides: Record<string, unknown> = {}) {
     listAssignmentsByDispositivo: jest.fn(async () => ({ items: [], total: 0 })),
     ...overrides,
   };
-  const resolver = { resolve: jest.fn(async () => resolved) };
+  const resolver = { resolve: jest.fn(async () => resolved), ...(overrides['resolver'] as object | undefined) };
   const otp = { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp' })) };
   const audit = { write: jest.fn(async (_input?: { action: string }) => {}) };
   const service = new DeviceAssignmentService({
     repo: repo as never, marbeteResolution: resolver as never, otp: otp as never, audit: audit as never,
+    transaction: overrides['transaction'] as never,
     enrollmentResolver: { requireChain: jest.fn(async () => enrollment) },
   });
   return { service, repo, resolver, otp, audit };
@@ -85,13 +86,28 @@ describe('DeviceAssignmentService', () => {
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'dispositivo.devuelto' }));
   });
 
-  it('replacement audits return and replacement', async () => {
-    const current = jest.fn().mockResolvedValueOnce(assigned).mockResolvedValue(null);
-    const { service, audit } = build({ findCurrentAssignmentByDispositivo: current,
+  it('reassigns a backoffice delivery and audits return and replacement', async () => {
+    const current = jest.fn().mockResolvedValueOnce(assigned).mockResolvedValueOnce(assigned).mockResolvedValue(null);
+    const replacement = { ...resolved, marbete: { ...resolved.marbete, id: 12 } };
+    const txCurrent = { ...assigned };
+    let deviceReads = 0;
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('SELECT * FROM device_assignments') && sql.includes('dispositivo_id')) return { rows: deviceReads++ === 0 ? [txCurrent] : [] };
+      if (sql.includes('SELECT * FROM device_assignments') && sql.includes('marbete_id')) return { rows: [] };
+      if (sql.includes('UPDATE device_assignments')) return { rows: [{ ...txCurrent, estado: 'devuelto', devuelto_en: now }] };
+      if (sql.includes('INSERT INTO device_assignments')) return { rows: [{ ...assigned, id: 5, marbete_id: 12 }] };
+      return { rows: [] };
+    });
+    const transaction = jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn({ query }));
+    const { service, audit } = build({ resolver: { resolve: jest.fn(async () => replacement) }, transaction, findCurrentAssignmentByDispositivo: current,
       findCurrentAssignmentByMarbete: jest.fn(async () => null),
       insertAssignment: jest.fn(async () => ({ ...assigned, id: 5, marbete_id: 12 })),
     });
-    await service.replaceCurrentDelivery(8, { marbete_code: 'new-code-secret' }, actor, '123456', {});
-    expect(audit.write.mock.calls.map(([input]) => input?.action)).toEqual(expect.arrayContaining(['dispositivo.devuelto', 'dispositivo.entrega_reemplazada']));
+    const result = await service.deliverFromBackoffice(8, { marbete_code: 'new-code-secret' }, actor, '123456', {});
+    expect(result.status).toBe(201);
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.some(([sql]) => sql.includes('UPDATE device_assignments'))).toBe(true);
+    expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO audit_log'))).toBe(true);
+    expect(audit.write).not.toHaveBeenCalled();
   });
 });

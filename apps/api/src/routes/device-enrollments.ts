@@ -93,6 +93,7 @@ export async function registerDeviceEnrollmentRoutes(app: FastifyInstance): Prom
     const enrollment = enrollmentService();
     return new DeviceAssignmentService({
       client: app.pg as unknown as import('pg').Pool,
+      transaction: app.pg.tx.bind(app.pg),
       otp,
       enrollmentResolver: {
         requireChain: (registroId, chain) => enrollment.validateChainForRedemption(registroId, chain),

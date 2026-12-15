@@ -18,8 +18,8 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
   let pool: Pool;
   const registroIds: string[] = [];
-  const serials = [`ENROLL-${Date.now()}-A`, `ENROLL-${Date.now()}-B`];
-  const codes = [`SIS${Date.now().toString().slice(-6)}`, `SIS${(Date.now() + 1).toString().slice(-6)}`];
+  const serials = [`ENROLL-${Date.now()}-A`, `ENROLL-${Date.now()}-B`, `BACKOFFICE-${Date.now()}`];
+  const codes = Array.from({ length: 5 }, (_, i) => `SIS${(Date.now() + i).toString().slice(-6)}`);
 
   // `app` is typed loosely by the test builder, so `inject` resolves to the
   // callback overload and loses `statusCode`/`json()`. Awaiting it behind an
@@ -74,10 +74,11 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
       await pool.query(
         `DELETE FROM audit_log
           WHERE occurred_at >= $1
-            AND action IN ('dispositivo.registro_emitido','dispositivo.registrado','dispositivo.entregado','dispositivo.devuelto')`,
+            AND action IN ('dispositivo.registro_emitido','dispositivo.registrado','dispositivo.entregado','dispositivo.devuelto','dispositivo.entrega_reemplazada')`,
         [startedAt],
       );
       await pool.query('DELETE FROM device_assignments WHERE enrollment_id IN (SELECT id FROM device_enrollments WHERE registro_id = ANY($1::uuid[]))', [registroIds]);
+      await pool.query('DELETE FROM device_assignments WHERE marbete_id IN (SELECT id FROM marbetes WHERE public_uid = ANY($1::text[]))', [codes]);
       await pool.query('DELETE FROM device_enrollment_devices WHERE enrollment_id IN (SELECT id FROM device_enrollments WHERE registro_id = ANY($1::uuid[]))', [registroIds]);
       await pool.query('DELETE FROM dispositivos WHERE serial_number = ANY($1::text[])', [serials]);
       await pool.query('DELETE FROM marbetes WHERE public_uid = ANY($1::text[])', [codes]);
@@ -180,6 +181,60 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     const redelivery = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, deliveryArgs);
     expect(redelivery.statusCode).toBe(201);
 
+    const replacementStudent = await pool.query<{ id: number }>(
+      `INSERT INTO students_cache (canvas_user_id,full_name,email,is_active,sis_id) VALUES ($1,'Replacement student',$2,true,$3) RETURNING id`,
+      [981000 + Math.floor(Math.random()*1000), `replacement-${Date.now()}@example.test`, codes[1]],
+    );
+    for (const i of [1, 2, 3]) {
+      const holder = i === 1 ? replacementStudent : await pool.query<{ id: number }>(
+        `INSERT INTO students_cache (canvas_user_id,full_name,email,is_active,sis_id) VALUES ($1,'Replacement student',$2,true,$3) RETURNING id`,
+        [982000 + Math.floor(Math.random()*1000), `replacement-${Date.now()}-${i}@example.test`, codes[i]],
+      );
+      const hash = require('node:crypto').createHash('sha256').update(codes[i]).digest('hex');
+      await pool.query(`INSERT INTO marbetes (public_uid,code_hash,status,assigned_student_id,created_by,deleted_at,assigned_at) VALUES ($1,$2,'active',$3,'test',NULL,now())`, [codes[i], hash, holder.rows[0]!.id]);
+    }
+    const deviceId = (await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[0]])).rows[0]!.id;
+    const prior = (await pool.query<{ id: number }>(`SELECT id FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [deviceId])).rows[0]!;
+    const replaced = await req('POST', `/api/v1/dispositivos/${deviceId}/asignaciones`, { marbete_code: codes[1] }, otpHeaders);
+    expect(replaced.statusCode).toBe(201);
+    const nextId = (replaced.json() as { asignacion: { id: number } }).asignacion.id;
+    expect((await pool.query(`SELECT id FROM device_assignments WHERE id=$1 AND estado='devuelto' AND motivo_devolucion='replaced' AND devuelto_en IS NOT NULL AND devuelto_por=$2`, [prior.id, String(adminUser.rows[0]!.id)])).rowCount).toBe(1);
+    expect((await pool.query(`SELECT id FROM device_assignments WHERE id=$1 AND dispositivo_id=$2 AND marbete_id=(SELECT id FROM marbetes WHERE public_uid=$3) AND estado='entregado'`, [nextId, deviceId, codes[1]])).rowCount).toBe(1);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [deviceId])).rows[0]!.n)).toBe(1);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.devuelto' AND entity_id=$1`, [String(prior.id)])).rows[0]!.n)).toBe(1);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.entrega_reemplazada' AND entity_id=$1`, [String(nextId)])).rows[0]!.n)).toBe(1);
+    const history = await req('GET', `/api/v1/dispositivos/${deviceId}/asignaciones`, undefined, admin);
+    expect(history.statusCode).toBe(200);
+    expect(history.json()['items']).toEqual(expect.arrayContaining([expect.objectContaining({ id: prior.id, estado: 'devuelto' }), expect.objectContaining({ id: nextId, estado: 'entregado' })]));
+
+    const replayReplacement = await req('POST', `/api/v1/dispositivos/${deviceId}/asignaciones`, { marbete_code: codes[1] }, otpHeaders);
+    expect(replayReplacement.statusCode).toBe(200);
+    expect(Number((await pool.query('SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1', [deviceId])).rows[0]!.n)).toBe(3);
+
+    const otherDeviceId = (await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[1]])).rows[0]!.id;
+    const otherDelivery = await req('POST', `/api/v1/dispositivos/${otherDeviceId}/asignaciones`, { marbete_code: codes[2] }, otpHeaders);
+    expect(otherDelivery.statusCode).toBe(201);
+    const beforeConflict = await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [deviceId]);
+    const beforeAudit = Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.devuelto'`)).rows[0]!.n);
+    const conflictBackoffice = await req('POST', `/api/v1/dispositivos/${deviceId}/asignaciones`, { marbete_code: codes[2] }, otpHeaders);
+    expect(conflictBackoffice.statusCode).toBe(409);
+    expect(conflictBackoffice.json()).toMatchObject({ code: 'deny.marbete_ya_asignado' });
+    expect(await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [deviceId])).toEqual(beforeConflict);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.devuelto'`)).rows[0]!.n)).toBe(beforeAudit);
+
+    await pool.query(`CREATE FUNCTION reject_test_assignment() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.dispositivo_id = ${deviceId} THEN RAISE EXCEPTION 'forced assignment failure'; END IF; RETURN NEW; END $$`);
+    await pool.query(`CREATE TRIGGER reject_test_assignment BEFORE INSERT ON device_assignments FOR EACH ROW EXECUTE FUNCTION reject_test_assignment()`);
+    const failedReplacement = await req('POST', `/api/v1/dispositivos/${deviceId}/asignaciones`, { marbete_code: codes[3] }, otpHeaders);
+    await pool.query('DROP TRIGGER reject_test_assignment ON device_assignments');
+    await pool.query('DROP FUNCTION reject_test_assignment()');
+    expect(failedReplacement.statusCode).toBe(500);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado' AND devuelto_en IS NULL`, [deviceId])).rows[0]!.n)).toBe(1);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.devuelto' AND entity_id=$1`, [String(nextId)])).rows[0]!.n)).toBe(0);
+    const freshDevice = await pool.query<{ id: number }>(`INSERT INTO dispositivos (serial_number,brand,model,status,created_by,revoked_at) VALUES ($1,'Test','Device','active','test',NULL) RETURNING id`, [serials[2]]);
+    const firstDelivery = await req('POST', `/api/v1/dispositivos/${freshDevice.rows[0]!.id}/asignaciones`, { marbete_code: codes[4] }, otpHeaders);
+    expect(firstDelivery.statusCode).toBe(201);
+    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [freshDevice.rows[0]!.id])).rows[0]!.n)).toBe(1);
+
     // Counted only inside this suite's window, so rows written by other suites
     // (or by a previous run) can never make the expectation pass or fail.
     for (const label of ['dispositivo.registro_emitido','dispositivo.registrado','dispositivo.entregado','dispositivo.devuelto']) {
@@ -215,5 +270,6 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     await pool.query('DELETE FROM sessions WHERE id=$1', [sessionId]);
     await pool.query('DELETE FROM users WHERE id=$1', [user.rows[0]!.id]);
     await pool.query('DELETE FROM students_cache WHERE id=$1', [student.rows[0]!.id]);
+    await pool.query(`DELETE FROM students_cache WHERE email LIKE 'replacement-%@example.test'`);
   });
 });

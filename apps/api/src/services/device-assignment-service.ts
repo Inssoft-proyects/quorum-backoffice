@@ -35,6 +35,7 @@ export interface DeviceAssignmentServiceOptions {
   audit?: Audit;
   /** Delegates chain checks to DeviceEnrollmentService; this service never reimplements them. */
   enrollmentResolver?: EnrollmentResolver;
+  transaction?: <T>(fn: (client: pg.Pool | pg.PoolClient) => Promise<T>) => Promise<T>;
 }
 
 /** Delivery recording is separate from, and never participates in, access decisions. */
@@ -44,8 +45,9 @@ export class DeviceAssignmentService {
   private readonly otp: OtpClient;
   private readonly audit: Audit;
   private readonly enrollmentResolver?: EnrollmentResolver;
+  private readonly transaction?: DeviceAssignmentServiceOptions['transaction'];
 
-  constructor(options: DeviceAssignmentServiceOptions & { client?: pg.Pool }) {
+  constructor(options: DeviceAssignmentServiceOptions & { client?: pg.Pool | pg.PoolClient }) {
     if (options.repo && options.marbeteResolution && options.otp && options.audit) {
       this.repo = options.repo;
       this.marbetes = options.marbeteResolution;
@@ -61,6 +63,7 @@ export class DeviceAssignmentService {
       throw new Error('assignment_dependencies_required');
     }
     this.enrollmentResolver = options.enrollmentResolver;
+    this.transaction = options.transaction;
   }
 
   async deliverFromEnrollment(
@@ -90,12 +93,23 @@ export class DeviceAssignmentService {
   async deliverFromBackoffice(
     dispositivoId: number, req: AssignDeviceRequest, actor: Actor, otpCode: string | undefined, meta: Meta,
   ): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
-    await this.requireAdminOtp(actor, DEVICE_DELIVER_OTP_SCOPE, otpCode);
+    const otpIdForAudit = await this.requireAdminOtp(actor, DEVICE_DELIVER_OTP_SCOPE, otpCode);
     let resolved: ResolvedMarbete;
     try { resolved = await this.marbetes.resolve(req.marbete_code, actor, meta); }
     catch { throw this.deny('deny.marbete_unknown', 'unknown marbete', 401); }
-    return this.deliver({ dispositivoId, marbete: resolved, enrollmentId: null,
-      entregadoPor: String(actor.id), actor, meta });
+    const input = { dispositivoId, marbete: resolved, enrollmentId: null,
+      entregadoPor: String(actor.id), actor, meta };
+    const current = await this.repo.findCurrentAssignmentByDispositivo(dispositivoId);
+    if (!current || current.marbete_id === resolved.marbete.id) return this.deliver(input);
+    if (!this.transaction) throw AppError.internal();
+    return this.transaction(async (client) => {
+      const repo = new PgDeviceEnrollmentRepo(client);
+      const marbetes = new DeviceMarbeteResolutionService({ client });
+      const audit = new AuditService(client);
+      const txService = new DeviceAssignmentService({ client, otp: this.otp, repo,
+        marbeteResolution: marbetes, audit });
+      return txService.replaceCurrentDeliveryInTransaction(input, String(actor.id), otpIdForAudit);
+    });
   }
 
   async returnCurrent(
@@ -110,30 +124,19 @@ export class DeviceAssignmentService {
     return { asignacion: { id: returned.id, estado: 'devuelto', devuelto_en: returned.devuelto_en!.toISOString() } };
   }
 
-  async replaceCurrentDelivery(
-    dispositivoId: number, req: AssignDeviceRequest, actor: Actor, otpCode: string | undefined, meta: Meta,
+  private async replaceCurrentDeliveryInTransaction(
+    input: { dispositivoId: number; marbete: ResolvedMarbete; enrollmentId: null; entregadoPor: string; actor: Actor; meta: Meta },
+    adminId: string, otpId: string,
   ): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
-    const otpId = await this.requireAdminOtp(actor, DEVICE_DELIVER_OTP_SCOPE, otpCode);
-
-    // Resolve FIRST: the marbete is the only step here that can fail without
-    // touching state, so an unknown/typoed code must be rejected before the
-    // current delivery is released. (The remaining window - an insert failure
-    // after the release - needs a transaction spanning both writes; this method
-    // has no HTTP route yet, so it is recorded as a known limitation instead of
-    // being half-fixed.)
-    let resolved: ResolvedMarbete;
-    try { resolved = await this.marbetes.resolve(req.marbete_code, actor, meta); }
-    catch { throw this.deny('deny.marbete_unknown', 'unknown marbete', 401); }
-
-    const current = await this.repo.findCurrentAssignmentByDispositivo(dispositivoId);
-    if (current) {
-      const returned = await this.repo.returnAssignment({ assignmentId: current.id, devueltoPor: String(actor.id), motivo: 'replaced' });
-      if (!returned) throw AppError.notFound('no current delivery');
-      await this.writeAudit(actor, 'dispositivo.devuelto', returned, meta, otpId);
-    }
-    const result = await this.deliver({ dispositivoId, marbete: resolved, enrollmentId: null,
-      entregadoPor: String(actor.id), actor, meta, otpId, replacement: true });
-    return result;
+    const current = await this.repo.findCurrentAssignmentByDispositivo(input.dispositivoId);
+    if (!current) return this.deliver({ ...input, otpId });
+    if (current.marbete_id === input.marbete.marbete.id) return { status: 200, body: this.response(current, input, true) };
+    const byMarbete = await this.repo.findCurrentAssignmentByMarbete(input.marbete.marbete.id);
+    if (byMarbete) throw this.deny('deny.marbete_ya_asignado', 'marbete already assigned', 409);
+    const returned = await this.repo.returnAssignment({ assignmentId: current.id, devueltoPor: adminId, motivo: 'replaced' });
+    if (!returned) throw AppError.notFound('no current delivery');
+    await this.writeAudit(input.actor, 'dispositivo.devuelto', returned, input.meta, otpId);
+    return this.deliver({ ...input, otpId, replacement: true });
   }
 
   async listByDispositivo(dispositivoId: number, page: { limit: number; offset: number }): Promise<AssignmentHistoryResponse> {
