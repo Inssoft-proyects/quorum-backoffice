@@ -206,6 +206,56 @@ El rsync de `.next` tarda segundos; si se quiere cero ventana, escalar el pod a
 > repo (`gh run list` vacío, sin `.github/workflows`). Si se implementa, migrar
 > a `kubectl set image` y retirar el hostPath.
 
+### Release del API (`apps/api`)
+
+**Topología (verificada 2026-12-16):** el Deployment `quorum-backoffice-api` usa
+la misma imagen `node:22-bookworm-slim` y ejecuta `node dist/src/server.js` desde
+el hostPath `/opt/quorum-backoffice` montado en `/opt/qb` (`hostNetwork: true`,
+puerto 4100). El pod **no puede escribir** en `/opt/qb` (root sin capacidades y
+rootfs de solo lectura): el release se hace en la ruta del host, no con
+`kubectl cp` ni `kubectl exec`.
+
+```bash
+TS=$(date +%Y%m%d-%H%M%S)
+BASE=/opt/quorum-backoffice
+
+# 1. Build en el repo o worktree (shared primero)
+cd <REPO>/packages/shared && npx tsc -p tsconfig.json
+cd <REPO>/apps/api && npx tsc -p tsconfig.json
+
+# 2. Verificar el artefacto antes de tocar producción (marcador del cambio)
+grep -rl 'expireApprovedBySerial' apps/api/dist/src | head -1
+
+# 3. Respaldo y publicación
+mv "$BASE/apps/api/dist" "$BASE/apps/api/dist.rollback-$TS"
+mv "$BASE/packages/shared/dist" "$BASE/packages/shared/dist.rollback-$TS"
+cp -a apps/api/dist "$BASE/apps/api/dist"
+cp -a packages/shared/dist "$BASE/packages/shared/dist"
+cp -a apps/api/migrations/00NN_*.sql "$BASE/apps/api/migrations/"   # migraciones nuevas
+
+# 4. Migraciones pendientes ANTES del reinicio (el usuario de la app es dueño de la base)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/migrations/00NN_*.sql
+
+# 5. Reinicio y verificación
+kubectl -n quorum-backoffice rollout restart deploy/quorum-backoffice-api
+kubectl -n quorum-backoffice rollout status deploy/quorum-backoffice-api --timeout=180s
+curl -s -o /dev/null -w 'readyz %{http_code}\n' https://backoffice.inecuni.com/readyz
+```
+
+**Rollback:** `mv` de los `dist.rollback-<ts>` de vuelta a `dist` (API y shared)
+y `rollout restart`.
+
+**Errores que este procedimiento previene:**
+
+- Un `git push` a `main` **no despliega**: el pod sigue con el `dist` anterior
+  hasta que se sincroniza el hostPath y se reinicia.
+- Una migración de enum (`ALTER TYPE ... ADD VALUE`) con un usuario que no es
+  dueño del tipo falla con «must be owner»; en la base del backoffice el usuario
+  de la app (`websop`) es dueño. En la base del portal no lo es: ahí hay que
+  aplicar con el dueño (`postgres`).
+- Copiar el `dist` dentro del pod (`kubectl cp` a `/opt/qb`) no funciona: el
+  contenedor no tiene permiso de escritura.
+
 ### Pre-merge verification gate (`scripts/ci-checks.sh`)
 
 For anything other than a single-file docs change, the feature branch must
