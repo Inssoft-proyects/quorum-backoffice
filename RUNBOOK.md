@@ -216,25 +216,28 @@ rootfs de solo lectura): el release se hace en la ruta del host, no con
 `kubectl cp` ni `kubectl exec`.
 
 ```bash
+set -euo pipefail
+ROOT=/path/to/quorum-backoffice
 TS=$(date +%Y%m%d-%H%M%S)
 BASE=/opt/quorum-backoffice
+cd "$ROOT"
 
 # 1. Build en el repo o worktree (shared primero)
-cd <REPO>/packages/shared && npx tsc -p tsconfig.json
-cd <REPO>/apps/api && npx tsc -p tsconfig.json
+npx tsc -p packages/shared/tsconfig.json
+npx tsc -p apps/api/tsconfig.json
 
-# 2. Verificar el artefacto antes de tocar producción (marcador del cambio)
-grep -rl 'expireApprovedBySerial' apps/api/dist/src | head -1
+# 2. Verificar que el artefacto esperado exista antes de tocar producción
+grep -rl 'expireApprovedBySerial' apps/api/dist/src >/dev/null
 
 # 3. Respaldo y publicación
 mv "$BASE/apps/api/dist" "$BASE/apps/api/dist.rollback-$TS"
 mv "$BASE/packages/shared/dist" "$BASE/packages/shared/dist.rollback-$TS"
-cp -a apps/api/dist "$BASE/apps/api/dist"
-cp -a packages/shared/dist "$BASE/packages/shared/dist"
-cp -a apps/api/migrations/00NN_*.sql "$BASE/apps/api/migrations/"   # migraciones nuevas
+cp -a "$ROOT/apps/api/dist" "$BASE/apps/api/dist"
+cp -a "$ROOT/packages/shared/dist" "$BASE/packages/shared/dist"
+cp -a "$ROOT"/apps/api/migrations/00NN_*.sql "$BASE/apps/api/migrations/"   # migraciones nuevas
 
 # 4. Migraciones pendientes ANTES del reinicio (el usuario de la app es dueño de la base)
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f apps/api/migrations/00NN_*.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$ROOT"/apps/api/migrations/00NN_*.sql
 
 # 5. Reinicio y verificación
 kubectl -n quorum-backoffice rollout restart deploy/quorum-backoffice-api

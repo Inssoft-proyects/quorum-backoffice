@@ -128,11 +128,12 @@ export class DeviceAssignmentService {
     if (!this.transaction) throw AppError.internal();
     try {
       return await this.transaction(async (client) => {
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`device-assignment-marbete:${input.marbete.marbete.id}`]);
         const txService = new DeviceAssignmentService({ client, otp: this.otp });
         return txService.replaceCurrentDeliveryInTransaction(input, otpId);
       });
     } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01') {
+      if (typeof error === 'object' && error !== null && 'code' in error && (error.code === '40P01' || error.code === '23505')) {
         throw this.deny('deny.marbete_ya_asignado', 'marbete already assigned', 409);
       }
       throw error;

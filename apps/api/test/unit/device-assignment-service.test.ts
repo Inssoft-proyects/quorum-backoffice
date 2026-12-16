@@ -99,6 +99,65 @@ describe('DeviceAssignmentService', () => {
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'dispositivo.devuelto' }));
   });
 
+  it('serializes concurrent reassignments targeting the same unassigned marbete', async () => {
+    const active = [
+      { ...assigned, id: 4, dispositivo_id: 8, marbete_id: 21 },
+      { ...assigned, id: 5, dispositivo_id: 18, marbete_id: 22 },
+    ];
+    let nextId = 6;
+    let queue = Promise.resolve();
+    const transaction = jest.fn(async (fn: (client: unknown) => Promise<unknown>) => {
+      let release!: () => void;
+      const previous = queue;
+      queue = new Promise<void>((resolve) => { release = resolve; });
+      await previous;
+      try {
+        const client = { query: jest.fn(async (sql: string, params: unknown[] = []) => {
+          if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+          if (sql.includes('SELECT * FROM device_assignments') && sql.includes('dispositivo_id')) {
+            const row = active.find((item) => item.dispositivo_id === params[0] && item.estado === 'entregado');
+            return { rows: row ? [row] : [] };
+          }
+          if (sql.includes('SELECT * FROM device_assignments') && sql.includes('marbete_id')) {
+            const row = active.find((item) => item.marbete_id === params[0] && item.estado === 'entregado');
+            return { rows: row ? [row] : [] };
+          }
+          if (sql.includes('UPDATE device_assignments')) {
+            const index = active.findIndex((item) => item.id === params[0]);
+            if (index < 0) return { rows: [] };
+            active[index] = { ...active[index]!, estado: 'devuelto', devuelto_en: now };
+            return { rows: [active[index]] };
+          }
+          if (sql.includes('INSERT INTO device_assignments')) {
+            const row = { ...assigned, id: nextId++, dispositivo_id: Number(params[0]), marbete_id: Number(params[1]) };
+            active.push(row);
+            return { rows: [row] };
+          }
+          return { rows: [] };
+        }) };
+        return await fn(client);
+      } finally { release(); }
+    });
+    const replacement = { ...resolved, marbete: { ...resolved.marbete, id: 99 } };
+    const { service, repo } = build({
+      resolver: { resolve: jest.fn(async () => replacement) },
+      findCurrentAssignmentByDispositivo: jest.fn(async (id: number) => active.find((row) => row.dispositivo_id === id && row.estado === 'entregado') ?? null),
+      transaction,
+    });
+    const outcomes = await Promise.allSettled([
+      service.deliverFromBackoffice(8, { marbete_code: 'new-code' }, actor, '123456', {}),
+      service.deliverFromBackoffice(18, { marbete_code: 'new-code' }, actor, '123456', {}),
+    ]);
+    expect(outcomes.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(outcomes.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(outcomes.find((result) => result.status === 'rejected')).toMatchObject({
+      reason: { code: 'deny.marbete_ya_asignado', httpStatus: 409 },
+    });
+    expect(active.filter((row) => row.marbete_id === 99 && row.estado === 'entregado')).toHaveLength(1);
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(repo.insertAssignment).not.toHaveBeenCalled();
+  });
+
   it('maps a PostgreSQL reassignment deadlock to deny.marbete_ya_asignado', async () => {
     const replacement = { ...resolved, marbete: { ...resolved.marbete, id: 12 } };
     const transaction = jest.fn(async () => { throw Object.assign(new Error('deadlock'), { code: '40P01' }); });
