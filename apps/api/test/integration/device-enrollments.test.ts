@@ -177,27 +177,13 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     const current = await pool.query<{ n: string }>(`SELECT count(*)::text AS n FROM device_assignments WHERE estado='entregado' AND devuelto_en IS NULL`);
     expect(Number(current.rows[0]!.n)).toBe(1);
     const deviceIdForEnrollment = (await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[0]])).rows[0]!.id;
-    const enrollmentPrior = (await pool.query<{ id: number }>(`SELECT id FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [deviceIdForEnrollment])).rows[0]!;
+    const beforeEnrollmentReassignment = await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [deviceIdForEnrollment]);
     const enrollmentReplacement = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[0], marbete_code: codes[1] });
-    expect(enrollmentReplacement.statusCode).toBe(201);
-    const enrollmentNextId = (enrollmentReplacement.json() as { asignacion: { id: number } }).asignacion.id;
-    expect((await pool.query(`SELECT id FROM device_assignments WHERE id=$1 AND estado='devuelto' AND motivo_devolucion='replaced' AND devuelto_en IS NOT NULL`, [enrollmentPrior.id])).rowCount).toBe(1);
-    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [deviceIdForEnrollment])).rows[0]!.n)).toBe(1);
-    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.devuelto' AND entity_id=$1`, [String(enrollmentPrior.id)])).rows[0]!.n)).toBe(1);
-    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM audit_log WHERE action='dispositivo.entrega_reemplazada' AND entity_id=$1 AND otp_id IS NULL`, [String(enrollmentNextId)])).rows[0]!.n)).toBe(1);
-    const unchangedEnrollment = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[0], marbete_code: codes[1] });
-    expect(unchangedEnrollment.statusCode).toBe(200);
-    expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1`, [deviceIdForEnrollment])).rows[0]!.n)).toBe(2);
-    const secondDeviceForEnrollment = (await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[1]])).rows[0]!.id;
-    const noCurrentEnrollment = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[1], marbete_code: codes[6] });
-    expect(noCurrentEnrollment.statusCode).toBe(201);
-    const beforeEnrollmentConflict = await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [secondDeviceForEnrollment]);
-    const conflictEnrollment = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[1], marbete_code: codes[1] });
-    expect(conflictEnrollment.statusCode).toBe(409);
-    expect(conflictEnrollment.json()).toMatchObject({ code: 'deny.marbete_ya_asignado' });
-    expect(await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [secondDeviceForEnrollment])).toEqual(beforeEnrollmentConflict);
+    expect(enrollmentReplacement.statusCode).toBe(409);
+    expect(enrollmentReplacement.json()).toMatchObject({ code: 'deny.equipo_ya_asignado' });
+    expect(await pool.query(`SELECT id,estado,devuelto_en FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id`, [deviceIdForEnrollment])).toEqual(beforeEnrollmentReassignment);
     const secondDevice = await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[1]]);
-    const conflict = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[1], marbete_code: codes[1] });
+    const conflict = await req('POST', `/api/v1/dispositivos/registros/${registro_id}/asignacion`, { chain, serial_number: serials[1], marbete_code: codes[0] });
     expect(conflict.statusCode).toBe(409); expect(conflict.json()).toMatchObject({ code: 'deny.marbete_ya_asignado' });
     const returned = await req('DELETE', `/api/v1/dispositivos/${secondDevice.rows[0]!.id}/asignaciones/actual`, { reason: 'test return' }, otpHeaders);
     // Return the device that actually won the race, identified by current assignment.
@@ -235,7 +221,7 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
 
     const replayReplacement = await req('POST', `/api/v1/dispositivos/${deviceId}/asignaciones`, { marbete_code: codes[2] }, otpHeaders);
     expect(replayReplacement.statusCode).toBe(200);
-    expect(Number((await pool.query('SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1', [deviceId])).rows[0]!.n)).toBe(4);
+    expect(Number((await pool.query('SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1', [deviceId])).rows[0]!.n)).toBe(3);
 
     const otherDeviceId = (await pool.query<{ id: number }>('SELECT id FROM dispositivos WHERE serial_number=$1', [serials[1]])).rows[0]!.id;
     const otherDelivery = await req('POST', `/api/v1/dispositivos/${otherDeviceId}/asignaciones`, { marbete_code: codes[3] }, otpHeaders);
@@ -273,6 +259,34 @@ describe('device enrollment registration plane (HTTP + PostgreSQL)', () => {
     const raceResponse = await racingDelivery;
     expect(raceResponse.statusCode).toBe(201);
     expect(Number((await pool.query(`SELECT count(*)::int AS n FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [freshDevice.rows[0]!.id])).rows[0]!.n)).toBe(1);
+
+    const currentForRace = (await pool.query<{ id: number }>(
+      `SELECT id FROM device_assignments WHERE dispositivo_id=$1 AND estado='entregado'`, [freshDevice.rows[0]!.id],
+    )).rows[0]!;
+    const reassignmentBlocker = await pool.connect();
+    await reassignmentBlocker.query('BEGIN');
+    await reassignmentBlocker.query('SELECT id FROM device_assignments WHERE id=$1 FOR UPDATE', [currentForRace.id]);
+    await reassignmentBlocker.query(
+      `UPDATE device_assignments SET estado='devuelto',devuelto_en=now(),devuelto_por='race-test',motivo_devolucion='replaced' WHERE id=$1`,
+      [currentForRace.id],
+    );
+    const concurrentDeliveries = Promise.all([
+      req('POST', `/api/v1/dispositivos/${freshDevice.rows[0]!.id}/asignaciones`, { marbete_code: codes[5] }, otpHeaders),
+      req('POST', `/api/v1/dispositivos/${freshDevice.rows[0]!.id}/asignaciones`, { marbete_code: codes[6] }, otpHeaders),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await reassignmentBlocker.query('COMMIT');
+    reassignmentBlocker.release();
+    const concurrentResults = await concurrentDeliveries;
+    expect(concurrentResults.map((result) => result.statusCode)).toEqual([201, 201]);
+    expect(concurrentResults.every((result) => ![404, 409].includes(result.statusCode))).toBe(true);
+    const racedAssignments = await pool.query<{ estado: string; motivo_devolucion: string | null }>(
+      'SELECT estado, motivo_devolucion FROM device_assignments WHERE dispositivo_id=$1 ORDER BY id', [freshDevice.rows[0]!.id],
+    );
+    expect(racedAssignments.rows.filter((row) => row.estado === 'entregado')).toHaveLength(1);
+    const previousAssignments = racedAssignments.rows.filter((row) => row.estado === 'devuelto');
+    expect(previousAssignments.length).toBeGreaterThanOrEqual(2);
+    expect(previousAssignments.every((row) => row.motivo_devolucion === 'replaced')).toBe(true);
 
     // Counted only inside this suite's window, so rows written by other suites
     // (or by a previous run) can never make the expectation pass or fail.

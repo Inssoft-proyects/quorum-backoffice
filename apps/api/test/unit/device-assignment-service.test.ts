@@ -53,11 +53,15 @@ describe('DeviceAssignmentService', () => {
     expect(JSON.stringify(audit.write.mock.calls)).not.toContain(fromEnrollment.marbete_code);
   });
 
-  it('fails closed when enrollment reassignment has no transaction runner', async () => {
-    const { service, repo } = build({ resolver: { resolve: jest.fn(async () => ({ ...resolved, marbete: { ...resolved.marbete, id: 12 } })) }, findCurrentAssignmentByDispositivo: jest.fn(async () => assigned) });
-    await expect(service.deliverFromEnrollment('registro-1', fromEnrollment, {}, actor)).rejects.toMatchObject({ code: 'internal', httpStatus: 500 });
+  it('denies enrollment delivery to a device assigned to a different marbete without writing', async () => {
+    const { service, repo, audit } = build({
+      resolver: { resolve: jest.fn(async () => ({ ...resolved, marbete: { ...resolved.marbete, id: 12 } })) },
+      findCurrentAssignmentByDispositivo: jest.fn(async () => assigned),
+    });
+    await expect(service.deliverFromEnrollment('registro-1', fromEnrollment, {}, actor)).rejects.toMatchObject({ code: 'deny.equipo_ya_asignado', httpStatus: 409 });
     expect(repo.returnAssignment).not.toHaveBeenCalled();
     expect(repo.insertAssignment).not.toHaveBeenCalled();
+    expect(audit.write).not.toHaveBeenCalled();
   });
 
   it('returns an existing delivery idempotently without inserting again', async () => {
@@ -95,24 +99,41 @@ describe('DeviceAssignmentService', () => {
     expect(audit.write).toHaveBeenCalledWith(expect.objectContaining({ action: 'dispositivo.devuelto' }));
   });
 
-  it('reassigns an enrollment delivery atomically and audits both rows without an OTP id', async () => {
+  it('maps a PostgreSQL reassignment deadlock to deny.marbete_ya_asignado', async () => {
     const replacement = { ...resolved, marbete: { ...resolved.marbete, id: 12 } };
+    const transaction = jest.fn(async () => { throw Object.assign(new Error('deadlock'), { code: '40P01' }); });
+    const { service } = build({ resolver: { resolve: jest.fn(async () => replacement) },
+      findCurrentAssignmentByDispositivo: jest.fn(async () => assigned), transaction });
+    await expect(service.deliverFromBackoffice(8, { marbete_code: 'new-code' }, actor, '123456', {}))
+      .rejects.toMatchObject({ code: 'deny.marbete_ya_asignado', httpStatus: 409 });
+  });
+
+  it.each([
+    ['a current delivery with a different marbete', assigned, 201, 2],
+    ['a current delivery with the same marbete', { ...assigned, marbete_id: 12 }, 200, 2],
+    ['no current delivery after the second read', null, 201, 2],
+  ] as const)('re-reads at most once when the first locked read is empty (%s)', async (_case, secondRead, expectedStatus, expectedReads) => {
+    const replacement = { ...resolved, marbete: { ...resolved.marbete, id: 12 } };
+    let lockedReads = 0;
     const query = jest.fn(async (sql: string) => {
-      if (sql.includes('dispositivo_id') && sql.includes('FOR UPDATE')) return { rows: [assigned] };
-      if (sql.includes('marbete_id') && sql.includes('FOR UPDATE')) return { rows: [] };
+      if (sql.includes('SELECT * FROM device_assignments') && sql.includes('dispositivo_id') && sql.includes('FOR UPDATE')) {
+        lockedReads += 1;
+        return { rows: lockedReads === 1 || secondRead === null ? [] : [secondRead] };
+      }
+      if (sql.includes('SELECT * FROM device_assignments') && sql.includes('dispositivo_id')) return { rows: [] };
+      if (sql.includes('SELECT * FROM device_assignments') && sql.includes('marbete_id')) return { rows: [] };
       if (sql.includes('UPDATE device_assignments')) return { rows: [{ ...assigned, estado: 'devuelto', devuelto_en: now }] };
-      if (sql.includes('INSERT INTO device_assignments')) return { rows: [{ ...assigned, id: 5, marbete_id: 12, enrollment_id: 2 }] };
-      if (sql.includes('INSERT INTO audit_log')) return { rows: [] };
+      if (sql.includes('INSERT INTO device_assignments')) return { rows: [{ ...assigned, id: 5, marbete_id: 12 }] };
       return { rows: [] };
     });
-    const transaction = jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn({ query }));
-    const { service } = build({ resolver: { resolve: jest.fn(async () => replacement) }, transaction,
-      findCurrentAssignmentByDispositivo: jest.fn(async () => assigned) });
-    const result = await service.deliverFromEnrollment('registro-1', fromEnrollment, {}, actor);
-    expect(result.status).toBe(201);
-    expect(transaction).toHaveBeenCalledTimes(1);
-    expect(query.mock.calls.some(([sql]) => sql.includes('UPDATE device_assignments'))).toBe(true);
-    expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO audit_log'))).toBe(true);
+    const { service } = build({
+      resolver: { resolve: jest.fn(async () => replacement) },
+      findCurrentAssignmentByDispositivo: jest.fn(async () => assigned),
+      transaction: jest.fn(async (fn: (client: unknown) => Promise<unknown>) => fn({ query })),
+    });
+    const result = await service.deliverFromBackoffice(8, { marbete_code: 'new-code' }, actor, '123456', {});
+    expect(result.status).toBe(expectedStatus);
+    expect(lockedReads).toBe(expectedReads);
   });
 
   it('reassigns a backoffice delivery and audits return and replacement', async () => {

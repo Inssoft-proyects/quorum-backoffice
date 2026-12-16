@@ -108,7 +108,10 @@ export interface DeviceRequestRepoLike {
   lockSerial(serialNumber: string): Promise<void>;
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
   findApprovedBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
-  expireApprovedBySerial(serialNumber: string, actorId: string): Promise<DeviceRequestRow | null>;
+  expireApprovedBySerial(
+    serialNumber: string,
+    excludingStudentId?: number,
+  ): Promise<DeviceRequestRow[]>;
   findLatestApprovedBySerial(
     serialNumber: string,
     marbeteId: number,
@@ -136,6 +139,7 @@ export interface MfaLookupRepoLike {
   findMarbeteByCodeHash(codeHash: string): Promise<MfaMarbeteRow | null>;
   findStudentById(id: number): Promise<MfaStudentRow | null>;
   findDeviceBySerialNumber(serialNumber: string): Promise<MfaDeviceRow | null>;
+  findActiveDeviceByNormalizedSerial(serialNumber: string): Promise<MfaDeviceRow | null>;
 }
 
 /** The limiter surface: one `hit` per key with the maximum of that scope. */
@@ -303,10 +307,19 @@ export class MfaDeviceRequestService {
       // row over a live `pending` yields no row at all — which surfaced as an
       // `internal_error` 500. When the device really belongs to this student the
       // live `pending` row is DECIDED instead of duplicated.
-      const device = await lookup.findDeviceBySerialNumber(input.serialNumber);
+      // The exact lookup keeps its previous behaviour for every other caller. A
+      // device whose stored serial differs only in case or padding is found by
+      // the normalized active lookup, and an exact row that is revoked or
+      // inactive must not hide a newer active row with a differently cased
+      // serial: otherwise an active authorized device would be treated as
+      // absent and its live approval expired (JD-B-001).
+      let device = await lookup.findDeviceBySerialNumber(input.serialNumber);
+      if (!device || device.status !== 'active' || device.revoked_at !== null) {
+        device = (await lookup.findActiveDeviceByNormalizedSerial(input.serialNumber)) ?? device;
+      }
       if (device && device.status === 'active' && device.revoked_at === null) {
         const assignment = await repo.findCurrentAssignment(device.id);
-        const approved = await repo.findApprovedBySerial(input.serialNumber);
+        let approved = await repo.findApprovedBySerial(input.serialNumber);
         const ownerStudentId = assignment?.student_id ?? approved?.student_id ?? null;
         if (ownerStudentId !== null && ownerStudentId !== student.id) {
           throw new AppError(
@@ -317,6 +330,14 @@ export class MfaDeviceRequestService {
         }
 
         if (ownerStudentId === student.id) {
+          if (assignment && approved && approved.student_id !== student.id) {
+            const actorId = `marbete:${marbete.public_uid}`;
+            const expiredRows = await repo.expireApprovedBySerial(input.serialNumber, student.id);
+            for (const expired of expiredRows) {
+              await this.recordApprovalExpiry(client, repo, expired, actorId, meta);
+            }
+            approved = null;
+          }
           const existingApproved = await repo.findLatestApprovedBySerial(
             input.serialNumber,
             marbete.id,
@@ -387,29 +408,11 @@ export class MfaDeviceRequestService {
       const approved = await repo.findApprovedBySerial(input.serialNumber);
       if (!device || device.status !== 'active' || device.revoked_at !== null) {
         if (approved) {
-          const expired = await repo.expireApprovedBySerial(
-            input.serialNumber,
-            `marbete:${marbete.public_uid}`,
-          );
-          if (expired) {
-            await repo.insertEvent({
-              requestId: expired.request_id,
-              fromStatus: 'approved',
-              toStatus: 'expired',
-              actorId: `marbete:${marbete.public_uid}`,
-              comment: null,
-            });
-            const audit = new AuditService(client as pg.Pool);
-            await audit.write({
-              actorId: `marbete:${marbete.public_uid}`,
-              // SQL label added by migration 0039; the shared AuditAction union carries it too.
-              action: 'device_request.expire',
-              entityType: 'device_request',
-              entityId: expired.request_id,
-              metadata: { from_status: 'approved', to_status: 'expired' },
-              ip: meta.ip ?? null,
-              userAgent: meta.userAgent ?? null,
-            });
+          const expiredRows = await repo.expireApprovedBySerial(input.serialNumber);
+          for (const expired of expiredRows) {
+            await this.recordApprovalExpiry(
+              client, repo, expired, `marbete:${marbete.public_uid}`, meta,
+            );
           }
         }
       }
@@ -598,6 +601,32 @@ export class MfaDeviceRequestService {
    * PUBLIC uid (never the code, never the internal id) and the payload carries
    * the outcome discriminator only — no serial, no code.
    */
+  private async recordApprovalExpiry(
+    client: pg.Pool | pg.PoolClient,
+    repo: DeviceRequestRepoLike,
+    expired: DeviceRequestRow,
+    actorId: string,
+    meta: DeviceRequestMeta,
+  ): Promise<void> {
+    await repo.insertEvent({
+      requestId: expired.request_id,
+      fromStatus: 'approved',
+      toStatus: 'expired',
+      actorId,
+      comment: null,
+    });
+    const audit = new AuditService(client as pg.Pool);
+    await audit.write({
+      actorId,
+      action: 'device_request.expire',
+      entityType: 'device_request',
+      entityId: expired.request_id,
+      metadata: { from_status: 'approved', to_status: 'expired' },
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
+  }
+
   private async auditCreate(
     client: pg.Pool | pg.PoolClient,
     row: DeviceRequestRow,

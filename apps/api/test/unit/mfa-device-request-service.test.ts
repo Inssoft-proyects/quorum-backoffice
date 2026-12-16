@@ -67,12 +67,14 @@ interface BuildOverrides {
   pending?: DeviceRequestRow | null;
   stale?: DeviceRequestRow[];
   approved?: DeviceRequestRow | null;
+  approvedRows?: DeviceRequestRow[];
   approvedForMarbete?: DeviceRequestRow | null;
   assignment?: { id: number; marbete_id: number; student_id: number | null } | null;
   stateRow?: DeviceRequestRow | null;
   marbete?: MfaMarbeteRow | null;
   student?: MfaStudentRow | null;
   device?: MfaDeviceRow | null;
+  normalizedActiveDevice?: MfaDeviceRow | null;
   rateAlwaysFails?: boolean;
   decideReturnsNull?: boolean;
 }
@@ -121,10 +123,12 @@ function build(overrides: BuildOverrides = {}) {
     }),
     findByRequestId: jest.fn(async () => overrides.stateRow ?? null),
     findApprovedBySerial: jest.fn(async () => overrides.approved ?? null),
-    expireApprovedBySerial: jest.fn(async (_serialNumber, actorId) => {
-      if (!overrides.approved || overrides.approved.status !== 'approved') return null;
-      const expired = row({ ...overrides.approved, status: 'expired', decided_by: actorId });
-      liveBySerial = null;
+    expireApprovedBySerial: jest.fn(async (_serial, excludingStudentId) => {
+      const candidates = overrides.approvedRows ?? (overrides.approved ? [overrides.approved] : []);
+      const expired = candidates
+        .filter((candidate) => candidate.status === 'approved' && candidate.student_id !== excludingStudentId)
+        .map((candidate) => row({ ...candidate, status: 'expired' }));
+      if (expired.length > 0) liveBySerial = null;
       return expired;
     }),
     findLatestApprovedBySerial: jest.fn(async () => overrides.approvedForMarbete ?? null),
@@ -142,6 +146,9 @@ function build(overrides: BuildOverrides = {}) {
       overrides.student === undefined ? student() : overrides.student,
     ),
     findDeviceBySerialNumber: jest.fn(async () => overrides.device ?? null),
+    findActiveDeviceByNormalizedSerial: jest.fn(
+      async () => overrides.normalizedActiveDevice ?? overrides.device ?? null,
+    ),
   };
 
   const pool = {
@@ -166,7 +173,7 @@ function build(overrides: BuildOverrides = {}) {
     lookupFactory: () => lookup,
   });
 
-  return { service, repo, lookup, inserts, events, decides, keys, maxes };
+  return { service, repo, lookup, inserts, events, decides, keys, maxes, pool };
 }
 
 const input = {
@@ -184,10 +191,68 @@ describe('MfaDeviceRequestService.create', () => {
     const b = build({ approved, device: activeDevice({ status: 'revoked', revoked_at: requestedAt }) });
 
     await expect(b.service.create(input)).resolves.toMatchObject({ status: 'pending', created: true });
-    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledWith(SERIAL, 'marbete:m-public');
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledWith(SERIAL);
     expect(b.events).toEqual(expect.arrayContaining([
       expect.objectContaining({ requestId: approved.request_id, fromStatus: 'approved', toStatus: 'expired', actorId: 'marbete:m-public' }),
     ]));
+  });
+
+  it('expires every normalized approved row once without changing decision metadata', async () => {
+    const decidedAtA = new Date('2025-12-01T00:00:00.000Z');
+    const decidedAtB = new Date('2025-12-02T00:00:00.000Z');
+    const approvedA = row({ id: 11, request_id: '00000000-0000-4000-8000-000000000011', status: 'approved', decided_at: decidedAtA, decided_by: 'admin-a' });
+    const approvedB = row({ id: 12, request_id: '00000000-0000-4000-8000-000000000012', serial_number: ` ${SERIAL.toLowerCase()} `, status: 'approved', decided_at: decidedAtB, decided_by: 'admin-b' });
+    const b = build({ approved: approvedA, approvedRows: [approvedA, approvedB] });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({ status: 'pending', created: true });
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledTimes(1);
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledWith(SERIAL);
+    expect(b.events.filter((event) => (event as { toStatus: string }).toStatus === 'expired')).toEqual([
+      expect.objectContaining({ requestId: approvedA.request_id, fromStatus: 'approved', toStatus: 'expired' }),
+      expect.objectContaining({ requestId: approvedB.request_id, fromStatus: 'approved', toStatus: 'expired' }),
+    ]);
+    const auditCalls = (b.pool.query.mock.calls as unknown as Array<[string, unknown[]?]>).filter(
+      ([sql, params]) => String(sql).includes('INSERT INTO audit_log') && params?.[2] === 'device_request.expire',
+    );
+    expect(auditCalls).toHaveLength(2);
+    expect(auditCalls.map(([, params]) => params?.[4])).toEqual([approvedA.request_id, approvedB.request_id]);
+    const expiredRows = (await jest.mocked(b.repo.expireApprovedBySerial).mock.results[0]!.value) as DeviceRequestRow[];
+    expect(expiredRows.map(({ decided_at, decided_by }) => [decided_at, decided_by])).toEqual([
+      [decidedAtA, 'admin-a'], [decidedAtB, 'admin-b'],
+    ]);
+  });
+
+  it('keeps the approval when the exact device row is revoked but a differently cased active row exists', async () => {
+    const approved = row({ status: 'approved', marbete_id: 99, student_id: 999 });
+    const b = build({
+      approved,
+      device: activeDevice({ id: 54, status: 'revoked', revoked_at: requestedAt }),
+      normalizedActiveDevice: activeDevice({ id: 56, serial_number: SERIAL.toLowerCase() }),
+    });
+
+    await expect(b.service.create(input)).rejects.toMatchObject({ code: 'deny.device_already_bound', httpStatus: 409 });
+    expect(b.repo.expireApprovedBySerial).not.toHaveBeenCalled();
+    expect(b.events.filter((event) => (event as { toStatus: string }).toStatus === 'expired')).toHaveLength(0);
+  });
+
+  it('expires only the other student approval when the assignment names this student as owner', async () => {
+    const decidedAtOwn = new Date('2025-11-01T00:00:00.000Z');
+    const decidedAtOther = new Date('2025-11-02T00:00:00.000Z');
+    const own = row({ id: 21, request_id: '00000000-0000-4000-8000-000000000021', status: 'approved', student_id: 9, serial_number: ` ${SERIAL.toLowerCase()} `, decided_at: decidedAtOwn, decided_by: 'admin-own' });
+    const other = row({ id: 22, request_id: '00000000-0000-4000-8000-000000000022', status: 'approved', student_id: 999, marbete_id: 99, decided_at: decidedAtOther, decided_by: 'admin-other' });
+    const b = build({
+      approved: other,
+      approvedRows: [other, own],
+      device: activeDevice(),
+      assignment: { id: 5, marbete_id: 7, student_id: 9 },
+    });
+
+    await expect(b.service.create(input)).resolves.toMatchObject({ status: 'approved' });
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalledWith(SERIAL, 9);
+    const expiredRows = (await jest.mocked(b.repo.expireApprovedBySerial).mock.results[0]!.value) as DeviceRequestRow[];
+    expect(expiredRows.map(({ request_id }) => request_id)).toEqual([other.request_id]);
+    expect(expiredRows[0]!.decided_at).toEqual(decidedAtOther);
+    expect(expiredRows[0]!.decided_by).toBe('admin-other');
   });
 
   it('creates a pending request and returns its expiry', async () => {
@@ -252,6 +317,21 @@ describe('MfaDeviceRequestService.create', () => {
       httpStatus: 409,
       message: DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
     });
+  });
+
+  it('keeps an active device approval when the request serial differs in casing', async () => {
+    const approved = row({ status: 'approved', student_id: 9 });
+    const b = build({ device: activeDevice(), approved, approvedForMarbete: approved });
+    await expect(b.service.create({ ...input, serialNumber: `  ${SERIAL.toLowerCase()} ` })).resolves.toMatchObject({ status: 'approved' });
+    expect(b.repo.expireApprovedBySerial).not.toHaveBeenCalled();
+  });
+
+  it('supersedes another student approval when assignment now belongs to this student', async () => {
+    const approved = row({ status: 'approved', marbete_id: 99, student_id: 999 });
+    const b = build({ device: activeDevice(), assignment: { id: 3, marbete_id: 7, student_id: 9 }, approved });
+    await expect(b.service.create(input)).resolves.toMatchObject({ status: 'approved' });
+    expect(b.repo.expireApprovedBySerial).toHaveBeenCalled();
+    expect(b.events).toEqual(expect.arrayContaining([expect.objectContaining({ requestId: approved.request_id, fromStatus: 'approved', toStatus: 'expired' })]));
   });
 
   it('answers 200 approved when the device belongs to this student', async () => {

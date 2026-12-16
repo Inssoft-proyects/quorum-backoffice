@@ -82,12 +82,17 @@ export class DeviceAssignmentService {
     } catch {
       throw this.deny('deny.marbete_unknown', 'unknown marbete', 401);
     }
-    return this.deliverOrReassign({
+    const input = {
       dispositivoId: registered.dispositivo_id, marbete: resolved,
       enrollmentId: enrollment.id, entregadoPor: String(actor?.id ?? enrollment.actor_id),
       actor: actor ?? { id: enrollment.actor_id, email: '' }, meta,
       serial: req.serial_number,
-    });
+    };
+    const current = await this.repo.findCurrentAssignmentByDispositivo(registered.dispositivo_id);
+    if (current && current.marbete_id !== resolved.marbete.id) {
+      throw this.deny('deny.equipo_ya_asignado', 'device already assigned', 409);
+    }
+    return this.deliver(input);
   }
 
   async deliverFromBackoffice(
@@ -116,31 +121,34 @@ export class DeviceAssignmentService {
     return { asignacion: { id: returned.id, estado: 'devuelto', devuelto_en: returned.devuelto_en!.toISOString() } };
   }
 
-  private async deliverOrReassign(input: {
-    dispositivoId: number; marbete: ResolvedMarbete; enrollmentId: number | null;
-    entregadoPor: string; actor: Actor; meta: Meta; serial?: string;
-  }): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
-    const current = await this.repo.findCurrentAssignmentByDispositivo(input.dispositivoId);
-    if (!current || current.marbete_id === input.marbete.marbete.id) return this.deliver(input);
-    return this.reassignInTransaction(input);
-  }
-
   private async reassignInTransaction(input: {
     dispositivoId: number; marbete: ResolvedMarbete; enrollmentId: number | null;
     entregadoPor: string; actor: Actor; meta: Meta; serial?: string;
   }, otpId?: string): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
     if (!this.transaction) throw AppError.internal();
-    return this.transaction(async (client) => {
-      const txService = new DeviceAssignmentService({ client, otp: this.otp });
-      return txService.replaceCurrentDeliveryInTransaction(input, otpId);
-    });
+    try {
+      return await this.transaction(async (client) => {
+        const txService = new DeviceAssignmentService({ client, otp: this.otp });
+        return txService.replaceCurrentDeliveryInTransaction(input, otpId);
+      });
+    } catch (error) {
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === '40P01') {
+        throw this.deny('deny.marbete_ya_asignado', 'marbete already assigned', 409);
+      }
+      throw error;
+    }
   }
 
   private async replaceCurrentDeliveryInTransaction(
     input: { dispositivoId: number; marbete: ResolvedMarbete; enrollmentId: number | null; entregadoPor: string; actor: Actor; meta: Meta; serial?: string },
     otpId?: string,
   ): Promise<{ status: 200 | 201; body: AssignDeviceFromEnrollmentResponse }> {
-    const current = await this.repo.findCurrentAssignmentByDispositivoForUpdate(input.dispositivoId);
+    let current = await this.repo.findCurrentAssignmentByDispositivoForUpdate(input.dispositivoId);
+    if (!current) {
+      // The first snapshot may have missed a delivery returned by a concurrent
+      // reassignment. A fresh statement gets a fresh READ COMMITTED snapshot.
+      current = await this.repo.findCurrentAssignmentByDispositivoForUpdate(input.dispositivoId);
+    }
     if (!current) return this.deliver({ ...input, ...(otpId ? { otpId } : {}) });
     if (current.marbete_id === input.marbete.marbete.id) return { status: 200, body: this.response(current, input, true) };
     const byMarbete = await this.repo.findCurrentAssignmentByMarbeteForUpdate(input.marbete.marbete.id);

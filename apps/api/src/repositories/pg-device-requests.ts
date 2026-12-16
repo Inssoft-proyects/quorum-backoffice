@@ -237,19 +237,18 @@ export class PgDeviceRequestRepo {
   /** Expire the live approval for a serial before a new request is opened. */
   async expireApprovedBySerial(
     serialNumber: string,
-    actorId: string,
-  ): Promise<DeviceRequestRow | null> {
+    excludingStudentId?: number,
+  ): Promise<DeviceRequestRow[]> {
     const r = await this.client.query<DeviceRequestRow>(
       `UPDATE device_requests dr
-          SET status = 'expired'::device_request_status,
-              decided_at = now(),
-              decided_by = $2
+          SET status = 'expired'::device_request_status
         WHERE ${SERIAL_MATCH}
           AND dr.status = 'approved'
+          AND ($2::integer IS NULL OR dr.student_id IS DISTINCT FROM $2)
         RETURNING ${ROW_COLUMNS}`,
-      [serialNumber, actorId],
+      [serialNumber, excludingStudentId ?? null],
     );
-    return r.rows[0] ?? null;
+    return r.rows;
   }
 
   /**

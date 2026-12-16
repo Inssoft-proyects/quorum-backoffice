@@ -433,6 +433,90 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(forbidden.json()).toMatchObject({ code: 'forbidden' });
   });
 
+  it('keeps a casing-different active device approval for its owner and denies another student', async () => {
+    const serial = 'SN-CASE-ACTIVE-APPROVAL';
+    const owner = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const device = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`, [serial],
+    );
+    await pool.query(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'seed', 'entregado')`, [device.rows[0]!.id, owner.rows[0]!.id, owner.rows[0]!.assigned_student_id],
+    );
+    const approval = await pool.query<{ request_id: string }>(
+      `INSERT INTO device_requests (marbete_id, student_id, serial_number, status, decided_by, decided_at)
+       VALUES ($1, $2, $3, 'approved', 'admin', now()) RETURNING request_id`,
+      [owner.rows[0]!.id, owner.rows[0]!.assigned_student_id, serial],
+    );
+    const own = await post(CODE, ` ${serial.toLowerCase()} `);
+    expect(own.statusCode).toBe(200);
+    expect(own.json()).toMatchObject({ status: 'approved', request_id: approval.rows[0]!.request_id });
+    const stolen = await post(OTHER_CODE, ` ${serial.toLowerCase()} `);
+    expect(stolen.statusCode).toBe(409);
+    expect(stolen.json()).toMatchObject({ code: 'deny.device_already_bound' });
+    expect((await pool.query(`SELECT status FROM device_requests WHERE request_id=$1`, [approval.rows[0]!.request_id])).rows)
+      .toEqual([{ status: 'approved' }]);
+  });
+
+  it('expires an approved request for an absent normalized serial before creating pending', async () => {
+    const serial = 'SERIAL-Y';
+    const marbete = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(OTHER_CODE)],
+    );
+    const originalDecision = new Date('2025-12-01T12:34:56.000Z');
+    const approved = await pool.query<{ request_id: string }>(
+      `INSERT INTO device_requests (marbete_id, student_id, serial_number, status, decided_by, decided_at)
+       VALUES ($1, $2, $3, 'approved', 'original-admin', $4) RETURNING request_id`,
+      [marbete.rows[0]!.id, marbete.rows[0]!.assigned_student_id, serial, originalDecision],
+    );
+    const oldId = approved.rows[0]!.request_id;
+
+    const response = await post(CODE, 'serial-y');
+    expect(response.statusCode).toBe(201);
+    const freshId = (response.json() as { request_id: string; status: string }).request_id;
+    expect(response.json()).toMatchObject({ status: 'pending' });
+    expect((await pool.query('SELECT id FROM dispositivos WHERE lower(btrim(serial_number)) = lower($1)', [serial])).rowCount).toBe(0);
+    expect((await pool.query<{ status: string; decided_at: Date; decided_by: string }>(
+      'SELECT status, decided_at, decided_by FROM device_requests WHERE request_id = $1', [oldId],
+    )).rows).toEqual([{ status: 'expired', decided_at: originalDecision, decided_by: 'original-admin' }]);
+    expect((await pool.query<{ from_status: string; to_status: string }>(
+      `SELECT from_status, to_status FROM device_request_events WHERE request_id = $1 AND to_status = 'expired'`, [oldId],
+    )).rows).toEqual([{ from_status: 'approved', to_status: 'expired' }]);
+    expect((await pool.query(
+      `SELECT entity_id FROM audit_log WHERE action = 'device_request.expire' AND entity_id = $1`, [oldId],
+    )).rows).toEqual([{ entity_id: oldId }]);
+    expect((await pool.query('SELECT status FROM device_requests WHERE request_id = $1', [freshId])).rows)
+      .toEqual([{ status: 'pending' }]);
+  });
+
+  it('creates a new owner approval after reassignment and trails every expired approval', async () => {
+    const serial = 'SN-REASSIGNED-APPROVAL';
+    const first = await pool.query<{ id: number; assigned_student_id: number }>('SELECT id, assigned_student_id FROM marbetes WHERE code_hash=$1', [hashMarbeteCode(CODE)]);
+    const next = await pool.query<{ id: number; assigned_student_id: number }>('SELECT id, assigned_student_id FROM marbetes WHERE code_hash=$1', [hashMarbeteCode(OTHER_CODE)]);
+    const device = await pool.query<{ id: number }>(`INSERT INTO dispositivos (serial_number, created_by) VALUES ($1,'seed') RETURNING id`, [serial]);
+    await pool.query(`INSERT INTO device_assignments (dispositivo_id,marbete_id,student_id,entregado_por,estado) VALUES ($1,$2,$3,'seed','entregado')`, [device.rows[0]!.id,next.rows[0]!.id,next.rows[0]!.assigned_student_id]);
+    const originalDecision = new Date('2025-12-02T12:34:56.000Z');
+    const secondDecision = new Date('2025-12-03T12:34:56.000Z');
+    const old = await pool.query<{ request_id: string }>(`INSERT INTO device_requests (marbete_id,student_id,serial_number,status,decided_by,decided_at) VALUES ($1,$2,$3,'approved','original-admin',$4) RETURNING request_id`, [first.rows[0]!.id, first.rows[0]!.assigned_student_id, serial, originalDecision]);
+    const secondOld = await pool.query<{ request_id: string }>(`INSERT INTO device_requests (marbete_id,student_id,serial_number,status,decided_by,decided_at) VALUES ($1,$2,$3,'approved','second-admin',$4) RETURNING request_id`, [first.rows[0]!.id, first.rows[0]!.assigned_student_id, ` ${serial.toLowerCase()} `, secondDecision]);
+    const response = await post(OTHER_CODE, serial);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ status: 'approved' });
+    const requests = await pool.query<{ request_id: string; status: string; decided_by: string; decided_at: Date }>(`SELECT request_id,status,decided_by,decided_at FROM device_requests WHERE lower(btrim(serial_number))=lower($1) ORDER BY id`, [serial]);
+    expect(requests.rows).toHaveLength(3);
+    expect(requests.rows.slice(0, 2).map((row) => [row.status, row.decided_by, row.decided_at])).toEqual([
+      ['expired', 'original-admin', originalDecision], ['expired', 'second-admin', secondDecision],
+    ]);
+    const ids = [old.rows[0]!.request_id, secondOld.rows[0]!.request_id];
+    const trail = await pool.query<{ request_id: string; from_status: string; to_status: string }>(`SELECT request_id,from_status,to_status FROM device_request_events WHERE request_id=ANY($1::uuid[])`, [ids]);
+    const audits = await pool.query(`SELECT entity_id FROM audit_log WHERE action='device_request.expire' AND entity_id=ANY($1::text[])`, [ids]);
+    expect(trail.rows).toHaveLength(2);
+    expect(trail.rows.every((row) => row.from_status === 'approved' && row.to_status === 'expired')).toBe(true);
+    expect(audits.rowCount).toBe(2);
+  });
+
   it('creates a pending request with its expiry, and reuses it on a second POST', async () => {
     const created = await post();
     expect(created.statusCode).toBe(201);

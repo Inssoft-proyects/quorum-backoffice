@@ -214,6 +214,21 @@ export class PgMfaRepo {
     return r.rows[0] ?? null;
   }
 
+  /** Find an active, non-revoked device by normalized serial for device requests. */
+  async findActiveDeviceByNormalizedSerial(serialNumber: string): Promise<MfaDeviceRow | null> {
+    const r = await this.client.query<MfaDeviceRow>(
+      `SELECT id, serial_number, status, revoked_at
+         FROM dispositivos
+        WHERE status = 'active'
+          AND revoked_at IS NULL
+          AND lower(btrim(serial_number)) = lower(btrim($1))
+        ORDER BY id
+        LIMIT 1`,
+      [serialNumber],
+    );
+    return r.rows[0] ?? null;
+  }
+
   /**
    * Insert a new MFA student session row. Mirrors the
    * `PgSessionRepo.insert` shape but extends the row with

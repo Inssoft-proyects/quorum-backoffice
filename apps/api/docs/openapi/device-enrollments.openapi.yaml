@@ -312,14 +312,14 @@ paths:
       responses:
         '201':
           {
-            description: 'Delivered; same assignment/device/marbete/alumno/alta_pendiente response as E3.',
+            description: 'Delivered; same assignment/device/marbete/alumno/alta_pendiente response as E3. When the device already has a current delivery with a different marbete, the delivery is a reassignment: the previous assignment becomes devuelto with motivo replaced and the new one is entregado, atomically.',
           }
         '200': { description: 'Idempotent existing delivery; includes already_assigned true.' }
         '401': { description: Marbete unknown (deny.marbete_unknown) or session/OTP invalid. }
         '403': { description: Admin role required (forbidden). }
         '409':
           {
-            description: Marbete/device already assigned (deny.marbete_ya_asignado or deny.equipo_ya_asignado).,
+            description: Marbete already assigned to another device (deny.marbete_ya_asignado). A device already assigned is reassigned with 201, not rejected.,
           }
   /api/v1/dispositivos/{id}/asignaciones/actual:
     delete:
