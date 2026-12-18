@@ -130,14 +130,16 @@ function setup(args: { initialStudentId: number; nextStudentId: number }) {
   });
 
   const pool = { query: poolQuery, tx } as unknown as pg.Pool;
+  const notify = jest.fn(async () => undefined);
   const service = new MarbetesService({
     pool,
     log: silentLogger,
     otp: {
       verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })),
     } as never,
+    deviceRevokedPush: { notify },
   });
-  return { service, poolQuery, clientQuery, tx, auditActions };
+  return { service, poolQuery, clientQuery, tx, auditActions, notify };
 }
 
 describe('MarbetesService.update reassignment cleanup', () => {
@@ -165,6 +167,7 @@ describe('MarbetesService.update reassignment cleanup', () => {
     expect(setup_.auditActions).toEqual(
       expect.arrayContaining(['dispositivo.devuelto', 'dispositivo.revoke', 'marbete.assign']),
     );
+    expect(setup_.notify).toHaveBeenCalledWith([77]);
   });
 
   it('does not return a delivery or revoke when the same student keeps the marbete', async () => {
@@ -182,5 +185,6 @@ describe('MarbetesService.update reassignment cleanup', () => {
     const queries = setup_.clientQuery.mock.calls.map((call: unknown[]) => call[0] as string);
     expect(queries.some((sql: string) => /UPDATE dispositivos/i.test(sql))).toBe(false);
     expect(setup_.auditActions).toEqual([]);
+    expect(setup_.notify).not.toHaveBeenCalled();
   });
 });

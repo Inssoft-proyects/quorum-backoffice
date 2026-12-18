@@ -117,10 +117,12 @@ describe('DeviceMarbeteResolutionService', () => {
       marbete_id: 1,
     }));
     const softRevoke = jest.fn(async () => ({ id: 77, status: 'revoked' }));
+    const notify = jest.fn(async () => undefined);
     const service = new DeviceMarbeteResolutionService({
       marbetes,
       students,
       audit: { write: async (input: unknown) => { events.push(input); } },
+      deviceRevokedPush: { notify },
       deviceAssignments: {
         findCurrentAssignmentByMarbete: jest.fn(async () => ({
           id: 50,
@@ -144,6 +146,7 @@ describe('DeviceMarbeteResolutionService', () => {
       motivo: 'replaced',
     });
     expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
+    expect(notify).toHaveBeenCalledWith([77]);
     const actions = events.map((e) => (e as { action: string }).action);
     expect(actions).toEqual(
       expect.arrayContaining(['marbete.assign', 'dispositivo.devuelto', 'dispositivo.revoke']),

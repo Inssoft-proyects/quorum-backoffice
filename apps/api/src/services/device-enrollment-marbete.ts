@@ -4,6 +4,10 @@ import { PgMarbeteRepo, type MarbeteRow } from '../repositories/pg-marbetes';
 import { PgDeviceEnrollmentRepo } from '../repositories/pg-device-enrollments';
 import { PgDispositivoRepo } from '../repositories/pg-dispositivos';
 import { PgStudentRepo, type StudentRow } from '../repositories/pg-students';
+import {
+  DeviceRevokedPushService,
+  type DeviceRevokedPushLike,
+} from './device-revoked-push-service';
 
 export interface ResolvedMarbete {
   marbete: MarbeteRow;
@@ -52,6 +56,7 @@ export class DeviceMarbeteResolutionService {
   private readonly client?: ConstructorParameters<typeof PgMarbeteRepo>[0];
   private readonly transaction?: TxRunner;
   private readonly injectedRepos: boolean;
+  private readonly deviceRevokedPush: DeviceRevokedPushLike | null;
 
   constructor(options: {
     marbetes?: Marbetes;
@@ -61,6 +66,7 @@ export class DeviceMarbeteResolutionService {
     dispositivos?: Dispositivos;
     client?: ConstructorParameters<typeof PgMarbeteRepo>[0];
     transaction?: TxRunner;
+    deviceRevokedPush?: DeviceRevokedPushLike | null;
   }) {
     if (options.marbetes && options.students) {
       this.marbetes = options.marbetes;
@@ -86,6 +92,12 @@ export class DeviceMarbeteResolutionService {
     this.dispositivos =
       options.dispositivos ??
       (options.client ? new PgDispositivoRepo(options.client) : undefined);
+    this.deviceRevokedPush =
+      options.deviceRevokedPush === undefined
+        ? options.client
+          ? new DeviceRevokedPushService({ db: options.client })
+          : null
+        : options.deviceRevokedPush;
   }
 
   async resolve(code: string, actor: Actor, meta?: Meta): Promise<ResolvedMarbete> {
@@ -127,7 +139,7 @@ export class DeviceMarbeteResolutionService {
           marbeteSis: marbete.public_uid,
         };
         const marbeteAtRebind = marbete;
-        const rebound = this.transaction
+        const rebindResult = this.transaction
           ? await this.transaction(async (txClient) =>
               this.performRebind(
                 this.injectedRepos || !this.client
@@ -163,7 +175,10 @@ export class DeviceMarbeteResolutionService {
               actor,
               meta,
             );
-        if (rebound) marbete = rebound;
+        if (rebindResult.rebound) marbete = rebindResult.rebound;
+        if (rebindResult.revokedDeviceIds.length > 0) {
+          await this.deviceRevokedPush?.notify(rebindResult.revokedDeviceIds);
+        }
       }
     }
     return this.result(marbete, student, false, createdStudent, discrepancy);
@@ -180,10 +195,10 @@ export class DeviceMarbeteResolutionService {
     previous: { id: number; sis_id: string | null },
     actor: Actor,
     meta?: Meta,
-  ): Promise<MarbeteRow | null> {
+  ): Promise<{ rebound: MarbeteRow | null; revokedDeviceIds: number[] }> {
     const rebound = await resources.marbetes.rebind(marbete.id, student.id);
     const effectiveMarbete = rebound ?? marbete;
-    await this.releaseDeliveryAfterRebind(
+    const revokedDeviceIds = await this.releaseDeliveryAfterRebind(
       resources.deviceAssignments,
       resources.dispositivos,
       resources.audit,
@@ -214,7 +229,7 @@ export class DeviceMarbeteResolutionService {
       ip: meta?.ip ?? null,
       userAgent: meta?.userAgent ?? null,
     });
-    return rebound;
+    return { rebound, revokedDeviceIds };
   }
 
   /**
@@ -229,15 +244,16 @@ export class DeviceMarbeteResolutionService {
     marbeteId: number,
     actor: Actor,
     meta?: Meta,
-  ): Promise<void> {
+  ): Promise<number[]> {
+    const revokedDeviceIds: number[] = [];
     const current = await deviceAssignments?.findCurrentAssignmentByMarbete?.(marbeteId);
-    if (!current) return;
+    if (!current) return revokedDeviceIds;
     const returned = await deviceAssignments?.returnAssignment?.({
       assignmentId: current.id,
       devueltoPor: String(actor.id),
       motivo: 'replaced',
     });
-    if (!returned) return;
+    if (!returned) return revokedDeviceIds;
     await audit?.write({
       actorId: String(actor.id),
       actorEmail: actor.email,
@@ -253,9 +269,10 @@ export class DeviceMarbeteResolutionService {
       userAgent: meta?.userAgent ?? null,
     });
     const previousDevice = await dispositivos?.findById?.(returned.dispositivo_id);
-    if (previousDevice?.status !== 'active' || !dispositivos?.softRevoke) return;
+    if (previousDevice?.status !== 'active' || !dispositivos?.softRevoke) return revokedDeviceIds;
     const revoked = await dispositivos.softRevoke(previousDevice.id, 'marbete_reasignado');
-    if (!revoked) return;
+    if (!revoked) return revokedDeviceIds;
+    revokedDeviceIds.push(revoked.id);
     await audit?.write({
       actorId: String(actor.id),
       actorEmail: actor.email,
@@ -267,6 +284,7 @@ export class DeviceMarbeteResolutionService {
       ip: meta?.ip ?? null,
       userAgent: meta?.userAgent ?? null,
     });
+    return revokedDeviceIds;
   }
 
   private result(marbete: MarbeteRow, student: StudentRow | null, createdMarbete: boolean, createdStudent: boolean, discrepancy: ResolvedMarbete['discrepancy']): ResolvedMarbete {

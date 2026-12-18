@@ -16,6 +16,10 @@ import { PgStudentRepo } from '../repositories/pg-students';
 import { OtpClient } from './otp-client';
 import { AuditService } from './audit-service';
 import { OtpGrantService } from './otp-grant-service';
+import {
+  DeviceRevokedPushService,
+  type DeviceRevokedPushLike,
+} from './device-revoked-push-service';
 import { verifyOtpWithGrant } from '../lib/otp-grant-verify';
 import type {
   CreateMarbeteRequest,
@@ -55,6 +59,8 @@ interface ServiceDeps {
    * the strict per-op OTP behaviour.
    */
   grant?: OtpGrantService;
+  /** Immediate push on devices revoked by a marbete reassignment. */
+  deviceRevokedPush?: DeviceRevokedPushLike | null;
 }
 
 /** Single OTP scope for every destructive marbete operation. The scope
@@ -82,12 +88,17 @@ export class MarbetesService {
   private readonly otp: OtpClient;
   private readonly log: FastifyBaseLogger;
   private readonly grant: OtpGrantService | null;
+  private readonly deviceRevokedPush: DeviceRevokedPushLike | null;
 
   constructor(private readonly deps: ServiceDeps) {
     this.repo = new PgMarbeteRepo(deps.pool);
     this.otp = deps.otp;
     this.log = deps.log;
     this.grant = deps.grant ?? null;
+    this.deviceRevokedPush =
+      deps.deviceRevokedPush === undefined
+        ? new DeviceRevokedPushService({ db: deps.pool, log: deps.log })
+        : deps.deviceRevokedPush;
   }
 
   /**
@@ -323,7 +334,8 @@ export class MarbetesService {
     const txPool = this.deps.pool as unknown as {
       tx<T>(fn: (client: import('pg').PoolClient) => Promise<T>): Promise<T>;
     };
-    return txPool.tx(async (client) => {
+    const revokedDeviceIds: number[] = [];
+    const updated = await txPool.tx(async (client) => {
       const audit = new AuditService(client);
       const assignments = new PgDeviceEnrollmentRepo(client);
       const current = await assignments.findCurrentAssignmentByMarbeteForUpdate(id);
@@ -356,6 +368,7 @@ export class MarbetesService {
               'marbete_reasignado',
             );
             if (revoked) {
+              revokedDeviceIds.push(revoked.id);
               await audit.write({
                 actorId: actor,
                 action: 'dispositivo.revoke',
@@ -389,6 +402,10 @@ export class MarbetesService {
       });
       return after;
     });
+    if (revokedDeviceIds.length > 0) {
+      await this.deviceRevokedPush?.notify(revokedDeviceIds);
+    }
+    return updated;
   }
 
   async delete(

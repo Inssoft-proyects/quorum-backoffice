@@ -12,6 +12,32 @@ export function buildPushMessage(input: { type: NoticeType; startsAt: Date; vali
   const genericTitle = input.type === 'class_reminder' ? 'Recordatorio de clase' : 'Aviso de clase';
   return { notification: { title: eventTitle ?? genericTitle, body }, data: { schema: '1', type: input.type, starts_at: input.startsAt.toISOString(), valid_until: input.validUntil.toISOString(), occurrence_id: input.occurrenceId ?? '', event_title: eventTitle ?? '' }, android: { ttl: `${ttl}s`, priority: 'high', notification: { channel_id: 'inec_class_reminders' } }, apns: { headers: { 'apns-expiration': String(Math.floor(input.validUntil.getTime() / 1000)) }, payload: { aps: { sound: 'default' } } } };
 }
+export function buildDeviceRevokedMessage(input: { now: Date; validUntil?: Date }): PushMessage {
+  const validUntil = input.validUntil ?? new Date(input.now.getTime() + 86_400_000);
+  const ttl = Math.max(0, Math.floor((validUntil.getTime() - input.now.getTime()) / 1000));
+  return {
+    notification: {
+      title: 'Acceso revocado',
+      body: 'El acceso de este dispositivo fue revocado porque el marbete se reasignó a otro dispositivo.',
+    },
+    data: {
+      schema: '1',
+      type: 'device_revoked',
+      reason: 'marbete_reasignado',
+      accion: 'logout',
+      valid_until: validUntil.toISOString(),
+    },
+    android: {
+      ttl: `${ttl}s`,
+      priority: 'high',
+      notification: { channel_id: 'inec_class_reminders' },
+    },
+    apns: {
+      headers: { 'apns-expiration': String(Math.floor(validUntil.getTime() / 1000)) },
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+}
 export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
   const code = body?.error?.details?.find((x: any) => typeof x?.errorCode === 'string')?.errorCode;
   if (code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT' && status === 404) return 'invalid_token';

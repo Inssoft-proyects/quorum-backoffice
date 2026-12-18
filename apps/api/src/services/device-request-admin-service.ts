@@ -44,6 +44,10 @@ import {
 } from '../repositories/pg-device-requests';
 import { PgDispositivoRepo, type DispositivoRow } from '../repositories/pg-dispositivos';
 import { DEVICE_REQUEST_MESSAGES, type DeviceRequestLogger } from './mfa-device-request-service';
+import {
+  DeviceRevokedPushService,
+  type DeviceRevokedPushLike,
+} from './device-revoked-push-service';
 
 // ---------------------------------------------------------------------------
 // Ports
@@ -192,6 +196,8 @@ export interface DeviceRequestAdminDeps {
   otp: OtpClient;
   repoFactory?: (client: pg.Pool | pg.PoolClient) => DeviceRequestAdminRepoLike;
   dispositivoRepoFactory?: (client: pg.Pool | pg.PoolClient) => DispositivoWriteRepoLike;
+  /** Immediate push on devices revoked by a marbete reassignment. */
+  deviceRevokedPush?: DeviceRevokedPushLike | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,6 +213,7 @@ export class DeviceRequestAdminService {
   private readonly dispositivoRepoFactory: (
     client: pg.Pool | pg.PoolClient,
   ) => DispositivoWriteRepoLike;
+  private readonly deviceRevokedPush: DeviceRevokedPushLike | null;
 
   constructor(deps: DeviceRequestAdminDeps) {
     this.pool = deps.pool;
@@ -216,6 +223,10 @@ export class DeviceRequestAdminService {
     this.repoFactory = deps.repoFactory ?? ((client) => new PgDeviceRequestRepo(client));
     this.dispositivoRepoFactory =
       deps.dispositivoRepoFactory ?? ((client) => new PgDispositivoRepo(client));
+    this.deviceRevokedPush =
+      deps.deviceRevokedPush === undefined
+        ? new DeviceRevokedPushService({ db: deps.pool, log: deps.log })
+        : deps.deviceRevokedPush;
   }
 
   /** The administrator queue, newest first (S8). */
@@ -314,10 +325,24 @@ export class DeviceRequestAdminService {
     // network call to quorum-otp and must not hold a database transaction.
     const otpId = await this.verifyOtp(actor, input.otpCode);
 
+    const revokedDeviceIds: number[] = [];
     try {
-      return await this.tx((client) =>
-        this.applyDecisionInTx(client, decision, existing, input, actor, otpId, meta),
+      const result = await this.tx((client) =>
+        this.applyDecisionInTx(
+          client,
+          decision,
+          existing,
+          input,
+          actor,
+          otpId,
+          meta,
+          revokedDeviceIds,
+        ),
       );
+      if (revokedDeviceIds.length > 0) {
+        await this.deviceRevokedPush?.notify(revokedDeviceIds);
+      }
+      return result;
     } catch (error) {
       // A concurrent delivery can still claim the marbete between the read and
       // the insert: that is a known business conflict (409), never a 500.
@@ -347,6 +372,7 @@ export class DeviceRequestAdminService {
     otpId: string;
     comment: string | null;
     meta: DeviceRequestAdminMeta;
+    revokedDeviceIds?: number[];
   }): Promise<DeviceRequestDecisionResult> {
     if (args.request.status !== 'pending') {
       throw new AppError('deny.request_already_decided', 'La solicitud ya fue decidida.', 409, {
@@ -361,6 +387,7 @@ export class DeviceRequestAdminService {
       args.actor,
       args.otpId,
       args.meta,
+      args.revokedDeviceIds ?? [],
     );
   }
 
@@ -372,6 +399,7 @@ export class DeviceRequestAdminService {
     actor: string,
     otpId: string,
     meta: DeviceRequestAdminMeta,
+    revokedDeviceIds: number[] = [],
   ): Promise<DeviceRequestDecisionResult> {
     const requestId = existing.request_id;
     const wanted: 'approved' | 'rejected' = decision === 'approve' ? 'approved' : 'rejected';
@@ -394,6 +422,7 @@ export class DeviceRequestAdminService {
         actor,
         otpId,
         meta,
+        revokedDeviceIds,
       );
       const assignment = await txRepo.assignDevice({
         dispositivoId,
@@ -433,6 +462,7 @@ export class DeviceRequestAdminService {
         actor,
         otpId,
         meta,
+        revokedDeviceIds,
       );
     }
 
@@ -502,6 +532,7 @@ export class DeviceRequestAdminService {
     actor: string,
     otpId: string,
     meta: DeviceRequestAdminMeta,
+    revokedDeviceIds: number[] = [],
   ): Promise<boolean> {
     const currentForDevice = txRepo.findCurrentAssignment
       ? await txRepo.findCurrentAssignment(dispositivoId)
@@ -545,6 +576,7 @@ export class DeviceRequestAdminService {
     if (previous?.status === 'active' && dispositivos.softRevoke) {
       const revoked = await dispositivos.softRevoke(previous.id, 'marbete_reasignado');
       if (revoked) {
+        revokedDeviceIds.push(revoked.id);
         await audit.write({
           actorId: actor,
           action: 'dispositivo.revoke',
@@ -574,6 +606,7 @@ export class DeviceRequestAdminService {
     actor: string,
     otpId: string,
     meta: DeviceRequestAdminMeta,
+    revokedDeviceIds: number[] = [],
   ): Promise<void> {
     if (!txRepo.findApprovedByMarbeteExcludingSerial || !txRepo.expireApprovedRequest) return;
     const others = await txRepo.findApprovedByMarbeteExcludingSerial({
@@ -640,6 +673,7 @@ export class DeviceRequestAdminService {
       if (otherDevice.status !== 'active' || !dispositivos.softRevoke) continue;
       const revoked = await dispositivos.softRevoke(otherDevice.id, 'marbete_reasignado');
       if (!revoked) continue;
+      revokedDeviceIds.push(revoked.id);
       await audit.write({
         actorId: actor,
         action: 'dispositivo.revoke',

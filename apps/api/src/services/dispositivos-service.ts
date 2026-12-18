@@ -16,6 +16,10 @@ import {
   DeviceRequestAdminService,
   type DeviceRequestAdminMeta,
 } from './device-request-admin-service';
+import {
+  DeviceRevokedPushService,
+  type DeviceRevokedPushLike,
+} from './device-revoked-push-service';
 import type {
   CreateDispositivoRequest,
   DeleteDispositivoRequest,
@@ -38,6 +42,8 @@ interface ServiceDeps {
   tx?: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
   /** Decision collaborator. Defaults to the real admin service. */
   pendingRequestDecider?: PendingRequestDecider;
+  /** Immediate push on devices revoked by a marbete reassignment. */
+  deviceRevokedPush?: DeviceRevokedPushLike | null;
 }
 
 /**
@@ -52,6 +58,7 @@ interface PendingRequestDecider {
     otpId: string;
     comment: string | null;
     meta: DeviceRequestAdminMeta;
+    revokedDeviceIds?: number[];
   }): Promise<{ requestId: string; dispositivoId: number | null }>;
 }
 
@@ -76,6 +83,7 @@ export class DispositivosService {
   private readonly log: FastifyBaseLogger;
   private readonly tx: <T>(fn: (client: pg.PoolClient) => Promise<T>) => Promise<T>;
   private readonly decider: PendingRequestDecider;
+  private readonly deviceRevokedPush: DeviceRevokedPushLike | null;
 
   constructor(private readonly deps: ServiceDeps) {
     this.repo = new PgDispositivoRepo(deps.pool);
@@ -92,7 +100,14 @@ export class DispositivosService {
         tx: this.tx,
         log: deps.log,
         otp: deps.otp,
+        ...(deps.deviceRevokedPush !== undefined
+          ? { deviceRevokedPush: deps.deviceRevokedPush }
+          : {}),
       });
+    this.deviceRevokedPush =
+      deps.deviceRevokedPush === undefined
+        ? new DeviceRevokedPushService({ db: deps.pool, log: deps.log })
+        : deps.deviceRevokedPush;
   }
 
   /**
@@ -522,6 +537,7 @@ export class DispositivosService {
     if (existing.status === 'active') throw AppError.conflict('dispositivo is already active');
 
     const before = this.repo.toResponse(existing);
+    const revokedDeviceIds: number[] = [];
 
     const outcome = await this.tx(async (client) => {
       const repo = new PgDispositivoRepo(client);
@@ -537,6 +553,7 @@ export class DispositivosService {
           otpId: otpResult.otpId,
           comment: REACTIVATION_APPROVAL_COMMENT,
           meta,
+          revokedDeviceIds,
         });
         const row =
           decision.dispositivoId === null ? null : await repo.findById(decision.dispositivoId);
@@ -551,6 +568,9 @@ export class DispositivosService {
       return { row, decidedRequestId: null };
     });
 
+    if (revokedDeviceIds.length > 0) {
+      await this.deviceRevokedPush?.notify(revokedDeviceIds);
+    }
     if (outcome.decidedRequestId) {
       this.log.info(
         { actor, dispositivoId: id, requestId: outcome.decidedRequestId },

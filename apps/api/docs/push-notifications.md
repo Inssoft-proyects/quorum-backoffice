@@ -18,6 +18,10 @@ Run `node_modules/.bin/tsx apps/api/scripts/load/push-peak-load.ts` for a small 
 
 The migration is idempotent for integration suites that reapply migrations. PostgreSQL integration tests must use a newly created isolated schema/database or a disposable PostgreSQL instance, never a shared database. Unit tests stub transport and never contact Firebase.
 
+## Device revocation notice (immediate)
+
+When a device is revoked because a marbete was reassigned (`marbete_reasignado`), the API sends one immediate FCM notification to every unexpired `push_installations` row linked to that `device_id` in the configured `FCM_PROJECT_ID`/`FCM_ENVIRONMENT`. This path is separate from the scheduled class-notice pipeline and does not write `push_deliveries`. The message is PII-free: title `Acceso revocado`, body `El acceso de este dispositivo fue revocado porque el marbete se reasignó a otro dispositivo.`, and string-only `data` with `schema: "1"`, `type: "device_revoked"`, `reason: "marbete_reasignado"`, `accion: "logout"` (the mobile app should immediately close the session) and `valid_until` (24 hours). It reuses Android channel `inec_class_reminders`. Sending is best-effort and runs only after the revocation transaction commits; failures are logged without affecting the revocation, and a definitive `invalid_token` response expires the installation. With no FCM project/environment configured the notifier skips with a warning.
+
 ## Installation registration contract
 
 `PUT` and `DELETE /api/v1/push/installations/{installation_id}` are the only surfaces that write `push_installations`. Both require the MFA session cookie (`__Host-mfa_sid`) and an authorized device on that session; `device_id` and `serial_number` always come from the session, never from the body.
