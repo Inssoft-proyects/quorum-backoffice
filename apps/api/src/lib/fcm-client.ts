@@ -24,7 +24,7 @@ export function buildDeviceRevokedMessage(input: { now: Date; validUntil?: Date 
       schema: '1',
       type: 'device_revoked',
       reason: 'marbete_reasignado',
-      accion: 'logout',
+      action: 'logout',
       valid_until: validUntil.toISOString(),
     },
     android: {

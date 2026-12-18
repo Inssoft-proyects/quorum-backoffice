@@ -5,11 +5,15 @@ Branch: `feat/device-revoked-push` (from `main`). Scope: `quorum-backoffice` API
 ## Specs
 
 - S1: «¿Habría forma de que cuando se revoque la asociación del dispositivo previo, se mande un mensaje PUSH informando que se revoca dado que el dispositivo se reasignó. Gracias»
-- S2: «Esa notificación, sería bueno que agregues algo adicional, como: "accion":"logout", para que no solo se avise de la revocación, sino que de inmediato deje fuera de sesión a quienes puedan estar en la App Móvil. Gracias»
+- S2: «Por favor ajusta el campo para que todo esté en inglés de accion a action. ASí quedaría:
+     - type: "device_revoked"
+     - reason: "marbete_reasignado"
+     - action: "logout"
+     - schema: "1", valid_until»
 
 ## Tasks
 
-- T1 [S1, S2] Add an immediate device-revoked push notifier: FCM message builder (`device_revoked`, `accion: logout`, title/body in Spanish without PII), installation lookup by `device_id` for unexpired `push_installations`, invalid-token handling and best-effort logging. Unit tests. Commit: work-unit. Status: done.
+- T1 [S1, S2] Add an immediate device-revoked push notifier: FCM message builder (`device_revoked`, `action: logout`, title/body in Spanish without PII), installation lookup by `device_id` for unexpired `push_installations`, invalid-token handling and best-effort logging. Unit tests. Commit: work-unit. Status: done.
 - T2 [S1, S2] Trigger the notifier after commit in every reassignment revocation path (device-request approval supersede/cleanup, marbete student reassignment, rebind, reactivation). Unit tests. Commit: work-unit. Status: done.
 - T3 [S1, S2] Update push docs and record verification. Commit: work-unit. Status: done (docs updated; tests 42 suites / 500 API, web 43 / 274, typecheck and diff check clean).
 
@@ -25,3 +29,4 @@ Branch: `feat/device-revoked-push` (from `main`). Scope: `quorum-backoffice` API
 
 - Single work-unit commit on branch `feat/device-revoked-push`: T1–T3 (notifier, hooks, docs, tests; ~443 authored lines).
 - L6 (entrega y despliegue, 2026-12-18): `main` avanzó a `04e6bd0` y se empujó a `origin/main`. Release del API: build de `packages/shared` y `apps/api`, respaldo `/opt/quorum-backoffice/apps/api/dist.rollback-20261218-201011` y `packages/shared/dist.rollback-20261218-201011`, copia de `dist`, sin migraciones nuevas, `rollout restart`/`status` de `quorum-backoffice-api` (pod `quorum-backoffice-api-5fb6dcc578-rkg7c`, 1/1, 0 reintentos), `readyz` y `healthz` 200. Verificado en el pod: `buildDeviceRevokedMessage` presente y variables `FCM_PROJECT_ID`, `FCM_ENVIRONMENT` y `FCM_SERVICE_ACCOUNT_JSON` configuradas. Rollback: restaurar los `dist.rollback-20261218-201011` y `rollout restart`.
+- L7 (cambio de requisito): «Por favor ajusta el campo para que todo esté en inglés de accion a action. ASí quedaría: - type: "device_revoked" - reason: "marbete_reasignado" - action: "logout" - schema: "1", valid_until». El payload `data` usa `action: 'logout'`; `accion` deja de existir.

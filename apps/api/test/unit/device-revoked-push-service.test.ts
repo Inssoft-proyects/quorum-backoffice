@@ -37,7 +37,7 @@ describe('DeviceRevokedPushService', () => {
           schema: '1',
           type: 'device_revoked',
           reason: 'marbete_reasignado',
-          accion: 'logout',
+          action: 'logout',
         },
       },
     });
@@ -126,7 +126,7 @@ describe('DeviceRevokedPushService', () => {
     expect(message.notification.title).toBe('Acceso revocado');
     expect(message.data.type).toBe('device_revoked');
     expect(message.data.reason).toBe('marbete_reasignado');
-    expect(message.data.accion).toBe('logout');
+    expect(message.data.action).toBe('logout');
     expect(message.android.notification.channel_id).toBe('inec_class_reminders');
     expect(message.android.ttl).toBe('86400s');
   });
