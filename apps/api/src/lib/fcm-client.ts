@@ -4,10 +4,13 @@ import { readFileSync } from 'node:fs';
 export type NoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
 export interface PushMessage { notification: { title: string; body: string }; data: Record<string, string>; android: { ttl: string; priority: 'high'; notification: { channel_id: string } }; apns: { headers: Record<string, string>; payload: { aps: { sound: string } } } }
 export type FcmFailureKind = 'invalid_token' | 'transient' | 'configuration' | 'uncertain';
-export function buildPushMessage(input: { type: NoticeType; startsAt: Date; validUntil: Date; now: Date; late: boolean }): PushMessage {
+export function buildPushMessage(input: { type: NoticeType; startsAt: Date; validUntil: Date; now: Date; late: boolean; title?: string | null; occurrenceId?: string }): PushMessage {
   const ttl = Math.max(0, Math.floor((input.validUntil.getTime() - input.now.getTime()) / 1000));
   const body = input.type === 'class_reminder' ? (input.late ? 'Tu clase comienza pronto' : 'Tu clase comienza en 10 minutos.') : input.type === 'class_rescheduled' ? 'Cambió el horario de una clase. Consulta el calendario' : 'Se canceló una clase. Consulta el calendario';
-  return { notification: { title: input.type === 'class_reminder' ? 'Recordatorio de clase' : 'Aviso de clase', body }, data: { schema: '1', type: input.type, starts_at: input.startsAt.toISOString(), valid_until: input.validUntil.toISOString() }, android: { ttl: `${ttl}s`, priority: 'high', notification: { channel_id: 'inec_class_reminders' } }, apns: { headers: { 'apns-expiration': String(Math.floor(input.validUntil.getTime() / 1000)) }, payload: { aps: { sound: 'default' } } } };
+  const rawTitle = typeof input.title === 'string' ? input.title.trim().slice(0, 120) : '';
+  const eventTitle = rawTitle.length > 0 ? rawTitle : null;
+  const genericTitle = input.type === 'class_reminder' ? 'Recordatorio de clase' : 'Aviso de clase';
+  return { notification: { title: eventTitle ?? genericTitle, body }, data: { schema: '1', type: input.type, starts_at: input.startsAt.toISOString(), valid_until: input.validUntil.toISOString(), occurrence_id: input.occurrenceId ?? '', event_title: eventTitle ?? '' }, android: { ttl: `${ttl}s`, priority: 'high', notification: { channel_id: 'inec_class_reminders' } }, apns: { headers: { 'apns-expiration': String(Math.floor(input.validUntil.getTime() / 1000)) }, payload: { aps: { sound: 'default' } } } };
 }
 export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
   const code = body?.error?.details?.find((x: any) => typeof x?.errorCode === 'string')?.errorCode;

@@ -1,5 +1,5 @@
 import { PortalPushSource } from '../../src/services/portal-push-source';
-const item = { occurrence_id:'occ1',course_id:'c1',source:'calendar',source_id:'1',starts_at:'2026-01-01T00:00:00Z',ends_at:'2026-01-01T01:00:00Z',all_day:false,status:'confirmed',version:1,context_code:'course_c1',section_id:null,group_id:null,updated_at:'2025-12-01T00:00:00Z' };
+const item = { occurrence_id:'occ1',course_id:'c1',source:'calendar',source_id:'1',starts_at:'2026-01-01T00:00:00Z',ends_at:'2026-01-01T01:00:00Z',all_day:false,status:'confirmed',version:1,context_code:'course_c1',section_id:null,group_id:null,updated_at:'2025-12-01T00:00:00Z', title:'Clase de prueba' };
 const response = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 describe('PortalPushSource', () => {
   it('parses S9 occurrence envelope and sends Bearer auth', async () => {

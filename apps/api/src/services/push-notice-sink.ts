@@ -8,6 +8,7 @@ export interface PushNotice {
   scheduledAt: Date;
   environment: string;
   projectId: string;
+  title?: string | null;
 }
 
 export interface PushRecipient {

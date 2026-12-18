@@ -63,7 +63,7 @@ export function createPushDispatchService(deps: PushDispatchDeps): PushRetrySink
       return;
     }
     try {
-      await fcm.send({ projectId: notice.projectId, token: recipient.fcmToken, message: buildPushMessage({ type: notice.noticeType, startsAt, validUntil, now, late: notice.noticeType === 'class_reminder' && now.getTime() > notice.scheduledAt.getTime() }) });
+      await fcm.send({ projectId: notice.projectId, token: recipient.fcmToken, message: buildPushMessage({ type: notice.noticeType, startsAt, validUntil, now, late: notice.noticeType === 'class_reminder' && now.getTime() > notice.scheduledAt.getTime(), title: notice.title ?? null, occurrenceId: notice.occurrenceId }) });
       await deps.deliveries.finishDelivery(key, 'sent');
       result.sent++;
     } catch (error) {

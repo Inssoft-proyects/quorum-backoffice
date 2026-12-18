@@ -26,11 +26,11 @@ export class PgPushOccurrencesRepo {
         const old = prior.rows[0];
         const changed = !old || old.version !== item.version || old.status !== item.status || new Date(old.starts_at).getTime() !== Date.parse(item.starts_at);
         const previous = old && changed && old.status === 'confirmed' ? new Date(old.starts_at) : null;
-        await client.query(`INSERT INTO push_occurrences (occurrence_id,course_id,starts_at,previous_starts_at,status,version,last_seen)
-          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (occurrence_id) DO UPDATE SET course_id=EXCLUDED.course_id,
+        await client.query(`INSERT INTO push_occurrences (occurrence_id,course_id,starts_at,previous_starts_at,status,version,last_seen,title)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (occurrence_id) DO UPDATE SET course_id=EXCLUDED.course_id,
           starts_at=EXCLUDED.starts_at, previous_starts_at=EXCLUDED.previous_starts_at,status=EXCLUDED.status,
-          version=EXCLUDED.version,last_seen=EXCLUDED.last_seen`,
-        [item.occurrence_id, item.course_id, item.starts_at, previous, item.status, item.version, now]);
+          version=EXCLUDED.version,last_seen=EXCLUDED.last_seen,title=EXCLUDED.title`,
+        [item.occurrence_id, item.course_id, item.starts_at, previous, item.status, item.version, now, item.title ?? null]);
 
         if (!changed) {
           await client.query('UPDATE push_occurrences SET last_seen=$2 WHERE occurrence_id=$1', [item.occurrence_id, now]);
@@ -65,7 +65,7 @@ export class PgPushOccurrencesRepo {
       const due = await client.query<DueJob>(
         `SELECT j.id,j.occurrence_id AS "occurrenceId",j.course_id AS "courseId",j.version,
                 j.notice_type AS "noticeType",j.starts_at AS "startsAt",j.previous_starts_at AS "previousStartsAt",
-                j.scheduled_at AS "scheduledAt",o.status,o.version AS "currentVersion"
+                j.scheduled_at AS "scheduledAt",o.status,o.version AS "currentVersion",o.title AS "title"
            FROM push_reminder_jobs j JOIN push_occurrences o USING (occurrence_id)
           WHERE j.state='pending' AND j.scheduled_at <= $1
           ORDER BY j.scheduled_at,j.id LIMIT $2 FOR UPDATE OF j SKIP LOCKED`,
@@ -89,6 +89,7 @@ export class PgPushOccurrencesRepo {
           scheduledAt: new Date(row.scheduledAt),
           environment: '',
           projectId: '',
+          title: row.title ?? null,
         } });
       }
       if (dispatchable.length) {

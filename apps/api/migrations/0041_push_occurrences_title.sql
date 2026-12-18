@@ -1,0 +1,5 @@
+BEGIN;
+
+ALTER TABLE push_occurrences ADD COLUMN IF NOT EXISTS title TEXT;
+
+COMMIT;

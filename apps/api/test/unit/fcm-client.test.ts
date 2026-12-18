@@ -9,9 +9,18 @@ describe('FCM message contract', () => {
   it('builds a generic reminder with string data, remaining ttl and APNs expiry', () => {
     const msg = buildPushMessage({ type: 'class_reminder', startsAt: new Date('2026-06-01T10:10:00Z'), validUntil: new Date('2026-06-01T10:10:00Z'), now, late: false });
     expect(msg.notification).toEqual({ title: 'Recordatorio de clase', body: 'Tu clase comienza en 10 minutos.' });
-    expect(msg.data).toEqual({ schema: '1', type: 'class_reminder', starts_at: '2026-06-01T10:10:00.000Z', valid_until: '2026-06-01T10:10:00.000Z' });
+    expect(msg.data).toEqual({ schema: '1', type: 'class_reminder', starts_at: '2026-06-01T10:10:00.000Z', valid_until: '2026-06-01T10:10:00.000Z', occurrence_id: '', event_title: '' });
     expect(msg.android).toEqual({ ttl: '600s', priority: 'high', notification: { channel_id: 'inec_class_reminders' } });
     expect(msg.apns.headers['apns-expiration']).toBe('1780308600');
+  });
+  it('shows the event title and indicator in the notification and string data', () => {
+    const msg = buildPushMessage({ type: 'class_reminder', startsAt: new Date('2026-06-01T10:10:00Z'), validUntil: new Date('2026-06-01T10:10:00Z'), now, late: false, title: '[PUSH-A1] Clase de prueba', occurrenceId: 'canvas:1167' });
+    expect(msg.notification).toEqual({ title: '[PUSH-A1] Clase de prueba', body: 'Tu clase comienza en 10 minutos.' });
+    expect(msg.data).toMatchObject({ occurrence_id: 'canvas:1167', event_title: '[PUSH-A1] Clase de prueba' });
+    expect(Object.values(msg.data).every((value) => typeof value === 'string')).toBe(true);
+    const rescheduled = buildPushMessage({ type: 'class_rescheduled', startsAt: new Date('2026-06-01T11:00:00Z'), validUntil: new Date('2026-06-02T10:00:00Z'), now, late: false, title: '   ', occurrenceId: 'canvas:1168' });
+    expect(rescheduled.notification.title).toBe('Aviso de clase');
+    expect(rescheduled.data).toMatchObject({ occurrence_id: 'canvas:1168', event_title: '' });
   });
   it('uses exact change and cancellation wording and late reminder text', () => {
     expect(buildPushMessage({ type: 'class_reminder', startsAt: new Date('2026-06-01T10:05:00Z'), validUntil: new Date('2026-06-01T10:05:00Z'), now, late: true }).notification.body).toBe('Tu clase comienza pronto');

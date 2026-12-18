@@ -4,6 +4,7 @@ export interface PushOccurrence {
   occurrence_id: string; course_id: string; source: string; source_id: string;
   starts_at: string; ends_at: string | null; all_day: boolean; status: 'confirmed' | 'cancelled';
   version: number; context_code: string | null; section_id: string | null; group_id: string | null; updated_at: string;
+  title?: string | null;
 }
 export interface PushAudienceMember { canvas_user_id: number; enrollment_state: string; section_ids: string[]; group_ids: string[] }
 export interface PushAudience { course_id: string; occurrence_id: string | null; restriction: 'course' | 'section' | 'group' | 'unresolved'; eligible: PushAudienceMember[]; unresolved_restriction: boolean; generated_at: string }
@@ -26,7 +27,7 @@ export class PortalPushSource {
       if (cursor) qs.set('cursor', cursor);
       const body = await this.request<{ items: PushOccurrence[]; next_cursor: string | null }>(`/api/v1/push/occurrences?${qs}`);
       if (!Array.isArray(body.items) || body.items.some((x) => !this.validOccurrence(x))) throw this.invalid();
-      all.push(...body.items);
+      all.push(...body.items.map((x) => ({ ...x, title: typeof x.title === 'string' ? x.title : null })));
       cursor = body.next_cursor ?? undefined;
     } while (cursor);
     return all;
@@ -45,7 +46,7 @@ export class PortalPushSource {
     return { ...body, eligible: body.eligible.map((x) => ({ ...x, canvas_user_id: Number(x.canvas_user_id) })) };
   }
   private validOccurrence(x: PushOccurrence): boolean {
-    return !!x && typeof x.occurrence_id === 'string' && !!x.occurrence_id && typeof x.course_id === 'string' && !!x.course_id && typeof x.source === 'string' && typeof x.source_id === 'string' && !Number.isNaN(Date.parse(x.starts_at)) && (x.ends_at === null || (typeof x.ends_at === 'string' && !Number.isNaN(Date.parse(x.ends_at)))) && ['confirmed', 'cancelled'].includes(x.status) && Number.isInteger(x.version) && typeof x.updated_at === 'string';
+    return !!x && typeof x.occurrence_id === 'string' && !!x.occurrence_id && typeof x.course_id === 'string' && !!x.course_id && typeof x.source === 'string' && typeof x.source_id === 'string' && !Number.isNaN(Date.parse(x.starts_at)) && (x.ends_at === null || (typeof x.ends_at === 'string' && !Number.isNaN(Date.parse(x.ends_at)))) && ['confirmed', 'cancelled'].includes(x.status) && Number.isInteger(x.version) && typeof x.updated_at === 'string' && (x.title === undefined || x.title === null || typeof x.title === 'string');
   }
   private invalid(): AppError { return AppError.serviceUnavailable('canvas_api_invalid_response'); }
   private async request<T>(path: string): Promise<T> {
