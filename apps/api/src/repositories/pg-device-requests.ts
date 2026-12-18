@@ -465,6 +465,36 @@ export class PgDeviceRequestRepo {
   }
 
   /**
+   * Return a current (`entregado`) delivery, keeping the row as history. The
+   * `estado = 'entregado'` predicate makes a second return a no-op (no row).
+   */
+  async returnAssignment(args: {
+    assignmentId: number;
+    devueltoPor: string;
+    motivo: string;
+  }): Promise<{
+    id: number;
+    dispositivo_id: number;
+    marbete_id: number;
+    student_id: number | null;
+  } | null> {
+    const r = await this.client.query<{
+      id: number;
+      dispositivo_id: number;
+      marbete_id: number;
+      student_id: number | null;
+    }>(
+      `UPDATE device_assignments
+          SET estado = 'devuelto', devuelto_en = now(),
+              devuelto_por = $2, motivo_devolucion = $3
+        WHERE id = $1 AND estado = 'entregado'
+        RETURNING id, dispositivo_id, marbete_id, student_id`,
+      [args.assignmentId, args.devueltoPor, args.motivo],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /**
    * Bind a device to the student through the marbete that asked for it: the
    * `device_assignments` row is the current (`entregado`) delivery.
    *

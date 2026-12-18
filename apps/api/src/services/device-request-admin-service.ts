@@ -12,7 +12,11 @@
  *   1. the device enters the approved-device allowlist (created, or reactivated
  *      when the serial exists in the `revoked` state);
  *   2. it is bound to the student through the marbete that asked for it, as the
- *      current `device_assignments` delivery;
+ *      current `device_assignments` delivery. When the marbete is still
+ *      delivered to another device (a revoked device whose delivery was never
+ *      returned), that current delivery is returned as `devuelto` + motivo
+ *      `replaced` and the new device takes the marbete in the same transaction
+ *      (S4/S5 reassignment semantics);
  *   3. the request flips to `approved` with `decided_by` / `decided_at`;
  *   4. the transition lands in `device_request_events` and in the audit log.
  *
@@ -81,6 +85,22 @@ export interface DeviceRequestAdminRepoLike {
     studentId: number | null;
     actor: string;
   }): Promise<{ id: number; marbete_id: number; student_id: number | null } | null>;
+  findCurrentAssignment?(
+    dispositivoId: number,
+  ): Promise<{ id: number; marbete_id: number; student_id: number | null } | null>;
+  findCurrentAssignmentByMarbete?(
+    marbeteId: number,
+  ): Promise<{ id: number; dispositivo_id: number; student_id: number | null } | null>;
+  returnAssignment?(args: {
+    assignmentId: number;
+    devueltoPor: string;
+    motivo: string;
+  }): Promise<{
+    id: number;
+    dispositivo_id: number;
+    marbete_id: number;
+    student_id: number | null;
+  } | null>;
   lockSerial?(serialNumber: string): Promise<void>;
   insertEvent(args: {
     requestId: string;
@@ -286,9 +306,22 @@ export class DeviceRequestAdminService {
     // network call to quorum-otp and must not hold a database transaction.
     const otpId = await this.verifyOtp(actor, input.otpCode);
 
-    return this.tx((client) =>
-      this.applyDecisionInTx(client, decision, existing, input, actor, otpId, meta),
-    );
+    try {
+      return await this.tx((client) =>
+        this.applyDecisionInTx(client, decision, existing, input, actor, otpId, meta),
+      );
+    } catch (error) {
+      // A concurrent delivery can still claim the marbete between the read and
+      // the insert: that is a known business conflict (409), never a 500.
+      if (isMarbeteAssignedConflict(error)) {
+        throw new AppError(
+          'deny.marbete_ya_asignado',
+          DEVICE_REQUEST_MESSAGES.marbeteAlreadyAssigned,
+          409,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
@@ -339,7 +372,21 @@ export class DeviceRequestAdminService {
     let dispositivoId: number | null = null;
 
     if (decision === 'approve') {
+      // Serialize against the delivery flow so two approvals (or an approval
+      // racing a backoffice reassignment) cannot both claim the marbete.
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `device-assignment-marbete:${existing.marbete_id}`,
+      ]);
       dispositivoId = await this.promoteDevice(client, existing, actor);
+      const superseded = await this.supersedeCurrentDeliveryOfMarbete(
+        client,
+        txRepo,
+        existing,
+        dispositivoId,
+        actor,
+        otpId,
+        meta,
+      );
       const assignment = await txRepo.assignDevice({
         dispositivoId,
         marbeteId: existing.marbete_id,
@@ -352,6 +399,23 @@ export class DeviceRequestAdminService {
           DEVICE_REQUEST_MESSAGES.deviceAlreadyBound,
           409,
         );
+      }
+      if (superseded) {
+        const audit = new AuditService(client as unknown as pg.Pool);
+        await audit.write({
+          actorId: actor,
+          action: 'dispositivo.entrega_reemplazada',
+          entityType: 'device_assignment',
+          entityId: String(assignment.id),
+          metadata: {
+            assignment_id: assignment.id,
+            dispositivo_id: dispositivoId,
+            marbete_id: existing.marbete_id,
+          },
+          otpId,
+          ip: meta.ip ?? null,
+          userAgent: meta.userAgent ?? null,
+        });
       }
     }
 
@@ -401,6 +465,65 @@ export class DeviceRequestAdminService {
     });
 
     return this.toDecisionResult(decided, dispositivoId);
+  }
+
+  /**
+   * Approving a revoked device whose marbete is still delivered to another
+   * device (typically a revoked device whose delivery was never returned) is a
+   * reassignment (S4/S5): the previous delivery stays as history with
+   * `devuelto` + motivo `replaced`, and the newly approved device takes the
+   * marbete in the same transaction.
+   *
+   * The device already delivered to a different marbete is left untouched so
+   * `assignDevice` still answers `deny.device_already_bound`.
+   */
+  private async supersedeCurrentDeliveryOfMarbete(
+    client: pg.PoolClient,
+    txRepo: DeviceRequestAdminRepoLike,
+    request: DeviceRequestRow,
+    dispositivoId: number,
+    actor: string,
+    otpId: string,
+    meta: DeviceRequestAdminMeta,
+  ): Promise<boolean> {
+    const currentForDevice = txRepo.findCurrentAssignment
+      ? await txRepo.findCurrentAssignment(dispositivoId)
+      : null;
+    if (currentForDevice) return false;
+    const occupied = txRepo.findCurrentAssignmentByMarbete
+      ? await txRepo.findCurrentAssignmentByMarbete(request.marbete_id)
+      : null;
+    if (!occupied || occupied.dispositivo_id === dispositivoId) return false;
+    const returned = txRepo.returnAssignment
+      ? await txRepo.returnAssignment({
+          assignmentId: occupied.id,
+          devueltoPor: actor,
+          motivo: 'replaced',
+        })
+      : null;
+    if (!returned) {
+      throw new AppError(
+        'deny.marbete_ya_asignado',
+        DEVICE_REQUEST_MESSAGES.marbeteAlreadyAssigned,
+        409,
+      );
+    }
+    const audit = new AuditService(client as unknown as pg.Pool);
+    await audit.write({
+      actorId: actor,
+      action: 'dispositivo.devuelto',
+      entityType: 'device_assignment',
+      entityId: String(returned.id),
+      metadata: {
+        assignment_id: returned.id,
+        dispositivo_id: returned.dispositivo_id,
+        marbete_id: returned.marbete_id,
+      },
+      otpId,
+      ip: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
+    return true;
   }
 
   private toDecisionResult(
@@ -529,4 +652,12 @@ export class DeviceRequestAdminService {
     }
     return r.otpId;
   }
+}
+
+/** The only unique/deadlock outcomes a concurrent delivery can raise here. */
+function isMarbeteAssignedConflict(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const e = error as { code?: string; constraint?: string };
+  if (e.code === '40P01') return true;
+  return e.code === '23505' && e.constraint === 'uq_device_assignments_current_marbete';
 }

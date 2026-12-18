@@ -780,6 +780,68 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     expect(events.rows).toEqual([{ to_status: 'pending' }]);
   });
 
+  it('reactivates a revoked device and supersedes the marbete current delivery on approval', async () => {
+    const serial = 'SN-DEVICE-REQUEST-REVOKED-SUPERSEDE';
+    const created = await post(CODE, serial);
+    expect(created.statusCode).toBe(201);
+    const requestId = (created.json() as { request_id: string }).request_id;
+    const marbete = await pool.query<{ id: number; assigned_student_id: number }>(
+      'SELECT id, assigned_student_id FROM marbetes WHERE code_hash = $1', [hashMarbeteCode(CODE)],
+    );
+    const revoked = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by, status, revoked_at, revoked_reason)
+       VALUES ($1, 'seed', 'revoked', now(), 'Prueba') RETURNING id`, [serial],
+    );
+    const previousDevice = await pool.query<{ id: number }>(
+      `INSERT INTO dispositivos (serial_number, created_by) VALUES ($1, 'seed') RETURNING id`,
+      ['SN-PREVIOUS-DEVICE-ON-MARBETE'],
+    );
+    const previous = await pool.query<{ id: number }>(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'previous-operator', 'entregado') RETURNING id`,
+      [previousDevice.rows[0]!.id, marbete.rows[0]!.id, marbete.rows[0]!.assigned_student_id],
+    );
+
+    const approved = await decide(requestId, 'approve');
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json()).toMatchObject({ status: 'approved', dispositivo_id: revoked.rows[0]!.id });
+
+    const device = await pool.query<{ status: string }>(
+      'SELECT status FROM dispositivos WHERE id = $1', [revoked.rows[0]!.id],
+    );
+    expect(device.rows).toEqual([{ status: 'active' }]);
+
+    const old = await pool.query<{ estado: string; motivo_devolucion: string | null; devuelto_por: string | null; devuelto_en: Date | null }>(
+      'SELECT estado, motivo_devolucion, devuelto_por, devuelto_en FROM device_assignments WHERE id = $1',
+      [previous.rows[0]!.id],
+    );
+    expect(old.rows).toMatchObject([{ estado: 'devuelto', motivo_devolucion: 'replaced', devuelto_por: 'device-admin' }]);
+    expect(old.rows[0]!.devuelto_en).not.toBeNull();
+
+    const current = await pool.query<{ dispositivo_id: number; marbete_id: number; student_id: number; estado: string }>(
+      `SELECT dispositivo_id, marbete_id, student_id, estado FROM device_assignments
+        WHERE estado = 'entregado' AND marbete_id = $1`, [marbete.rows[0]!.id],
+    );
+    expect(current.rows).toEqual([{
+      dispositivo_id: revoked.rows[0]!.id,
+      marbete_id: marbete.rows[0]!.id,
+      student_id: marbete.rows[0]!.assigned_student_id,
+      estado: 'entregado',
+    }]);
+
+    const state = await pool.query<{ status: string }>(
+      'SELECT status FROM device_requests WHERE request_id = $1', [requestId],
+    );
+    expect(state.rows).toEqual([{ status: 'approved' }]);
+
+    const audits = await pool.query<{ action: string }>(
+      `SELECT action FROM audit_log WHERE action IN ('dispositivo.devuelto', 'dispositivo.entrega_reemplazada', 'device_request.approve')`,
+    );
+    expect(audits.rows.map((r) => r.action)).toEqual(
+      expect.arrayContaining(['dispositivo.devuelto', 'dispositivo.entrega_reemplazada', 'device_request.approve']),
+    );
+  });
+
   it('rejects a device serial authorized for another student with deny.device_already_bound', async () => {
     const serial = 'SN-DEVICE-REQUEST-BOUND';
     const created = await post(CODE, serial);

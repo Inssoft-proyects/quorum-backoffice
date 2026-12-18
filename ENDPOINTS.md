@@ -78,6 +78,6 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/mfa/device-requests`                       | Student marbete proof                  | Request device authorization.                |
 | GET    | `/api/v1/mfa/device-requests`                       | Auditor session                        | List device requests.                        |
 | GET    | `/api/v1/mfa/device-requests/{request_id}`          | Request ID + serial number             | Poll request status.                         |
-| POST   | `/api/v1/mfa/device-requests/{request_id}/approve`  | Admin capability + OTP                 | Approve a device request.                    |
+| POST   | `/api/v1/mfa/device-requests/{request_id}/approve`  | Admin capability + OTP                 | Approve a device request; supersedes a current delivery of the same marbete. |
 | POST   | `/api/v1/mfa/device-requests/{request_id}/reject`   | Admin capability + OTP                 | Reject a device request.                     |
 | POST   | `/api/v1/access-decisions`                          | HMAC service auth                      | Return machine access policy decision.       |

@@ -67,6 +67,7 @@ export const DEVICE_REQUEST_MESSAGES = {
   marbeteUnknown: 'El marbete no está registrado.',
   studentInactive: 'El estudiante no está activo.',
   deviceAlreadyBound: 'El dispositivo ya está autorizado para otro estudiante.',
+  marbeteAlreadyAssigned: 'El marbete ya está asignado a otro dispositivo.',
   serialInUse: 'El dispositivo ya tiene una solicitud en curso para otro estudiante.',
   requestUnknown: 'La solicitud no existe o no corresponde al dispositivo.',
   rateLimited: 'Demasiados intentos. Intenta de nuevo en unos segundos.',
