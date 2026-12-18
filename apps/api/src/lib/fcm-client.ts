@@ -48,6 +48,36 @@ export function buildDeviceRevokedMessage(input: {
     },
   };
 }
+export function buildDeviceApprovedMessage(input: {
+  now: Date;
+  validUntil?: Date;
+  requestId?: string;
+}): PushMessage {
+  const validUntil = input.validUntil ?? new Date(input.now.getTime() + 86_400_000);
+  const ttl = Math.max(0, Math.floor((validUntil.getTime() - input.now.getTime()) / 1000));
+  return {
+    notification: {
+      title: 'Dispositivo aprobado',
+      body: 'Tu dispositivo fue aprobado. Ya puedes iniciar sesión.',
+    },
+    data: {
+      schema: '1',
+      type: 'device_approved',
+      status: 'approved',
+      request_id: input.requestId ?? '',
+      valid_until: validUntil.toISOString(),
+    },
+    android: {
+      ttl: `${ttl}s`,
+      priority: 'high',
+      notification: { channel_id: 'inec_class_reminders' },
+    },
+    apns: {
+      headers: { 'apns-expiration': String(Math.floor(validUntil.getTime() / 1000)) },
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+}
 export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
   const code = body?.error?.details?.find((x: any) => typeof x?.errorCode === 'string')?.errorCode;
   if (code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT' && status === 404) return 'invalid_token';

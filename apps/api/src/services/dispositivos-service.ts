@@ -573,6 +573,10 @@ export class DispositivosService {
       await this.deviceRevokedPush?.notify(revokedDeviceIds);
     }
     if (outcome.decidedRequestId) {
+      await this.deviceRevokedPush?.notifyApproved?.(
+        [outcome.row.id],
+        outcome.decidedRequestId,
+      );
       this.log.info(
         { actor, dispositivoId: id, requestId: outcome.decidedRequestId },
         'dispositivo_reactivate_decided_pending_request',

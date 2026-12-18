@@ -141,6 +141,7 @@ describe('DeviceRequestAdminService approval conflicts', () => {
       })),
     };
     const notify = jest.fn(async () => undefined);
+    const notifyApproved = jest.fn(async () => undefined);
     const service = new DeviceRequestAdminService({
       pool: {} as pg.Pool,
       tx: <T>(fn: (c: pg.PoolClient) => Promise<T>) => fn(client as unknown as pg.PoolClient),
@@ -148,13 +149,14 @@ describe('DeviceRequestAdminService approval conflicts', () => {
       otp: { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })) } as never,
       repoFactory: () => repo,
       dispositivoRepoFactory: () => dispositivoRepo as never,
-      deviceRevokedPush: { notify },
+      deviceRevokedPush: { notify, notifyApproved },
     });
 
     await service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin');
 
     expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
     expect(notify).toHaveBeenCalledWith([77]);
+    expect(notifyApproved).toHaveBeenCalledWith([55], REQUEST_ID);
     const auditCalls = (client.query as jest.Mock).mock.calls.filter(
       (call: unknown[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO audit_log'),
     );
@@ -221,6 +223,7 @@ describe('DeviceRequestAdminService approval conflicts', () => {
       toResponse: (row: unknown) => row,
     };
     const notify = jest.fn(async () => undefined);
+    const notifyApproved = jest.fn(async () => undefined);
     const service = new DeviceRequestAdminService({
       pool: {} as pg.Pool,
       tx: <T>(fn: (c: pg.PoolClient) => Promise<T>) => fn(client as unknown as pg.PoolClient),
@@ -228,13 +231,14 @@ describe('DeviceRequestAdminService approval conflicts', () => {
       otp: { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })) } as never,
       repoFactory: () => repo,
       dispositivoRepoFactory: () => dispositivoRepo as never,
-      deviceRevokedPush: { notify },
+      deviceRevokedPush: { notify, notifyApproved },
     });
 
     await service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin');
 
     expect(expireApprovedRequest).toHaveBeenCalledWith(otherRow.request_id);
     expect(notify).toHaveBeenCalledWith([77]);
+    expect(notifyApproved).toHaveBeenCalledWith([55], REQUEST_ID);
     expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
     const actions = (client.query as jest.Mock).mock.calls
       .filter((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO audit_log'))

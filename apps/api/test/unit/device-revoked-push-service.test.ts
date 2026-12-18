@@ -1,4 +1,4 @@
-import { buildDeviceRevokedMessage } from '../../src/lib/fcm-client';
+import { buildDeviceApprovedMessage, buildDeviceRevokedMessage } from '../../src/lib/fcm-client';
 import { DeviceRevokedPushService } from '../../src/services/device-revoked-push-service';
 
 describe('DeviceRevokedPushService', () => {
@@ -149,6 +149,59 @@ describe('DeviceRevokedPushService', () => {
         }),
       }),
     );
+  });
+
+  it('sends a device_approved notice only to the approved device installations', async () => {
+    const db = { query: jest.fn(async () => ({ rows: [row] })) };
+    const fcm = { send: jest.fn(async () => undefined) };
+    const log = { info: jest.fn(), warn: jest.fn() };
+    const service = new DeviceRevokedPushService({
+      db: db as never,
+      fcm,
+      projectId: 'inec-630db',
+      environment: 'production',
+      log,
+      now: () => new Date('2026-12-19T00:00:00Z'),
+    });
+
+    await service.notifyApproved([55], 'req-1');
+
+    expect(db.query).toHaveBeenCalledWith(
+      expect.stringContaining('FROM push_installations'),
+      [[55], 'inec-630db', 'production'],
+    );
+    expect(fcm.send).toHaveBeenCalledTimes(1);
+    const sent = (fcm.send.mock.calls as unknown as [[Record<string, unknown>]])[0]![0];
+    expect(sent).toMatchObject({
+      token: 'private-token',
+      message: {
+        notification: {
+          title: 'Dispositivo aprobado',
+          body: 'Tu dispositivo fue aprobado. Ya puedes iniciar sesión.',
+        },
+        data: {
+          schema: '1',
+          type: 'device_approved',
+          status: 'approved',
+          request_id: 'req-1',
+        },
+      },
+    });
+    expect(log.info).toHaveBeenCalledWith(
+      expect.objectContaining({ sent: 1, invalid: 0, failed: 0 }),
+      'device_approved_push_completed',
+    );
+  });
+
+  it('builds a PII-free device_approved FCM message', () => {
+    const message = buildDeviceApprovedMessage({
+      now: new Date('2026-12-19T00:00:00Z'),
+      requestId: 'req-1',
+    });
+    expect(message.notification.title).toBe('Dispositivo aprobado');
+    expect(message.data.type).toBe('device_approved');
+    expect(message.data.request_id).toBe('req-1');
+    expect(message.data.schema).toBe('1');
   });
 
   it('builds a PII-free device_revoked FCM message with the existing Android channel', () => {

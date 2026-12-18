@@ -342,6 +342,12 @@ export class DeviceRequestAdminService {
       if (revokedDeviceIds.length > 0) {
         await this.deviceRevokedPush?.notify(revokedDeviceIds);
       }
+      if (decision === 'approve' && result.dispositivoId !== null) {
+        await this.deviceRevokedPush?.notifyApproved?.(
+          [result.dispositivoId],
+          result.requestId,
+        );
+      }
       return result;
     } catch (error) {
       // A concurrent delivery can still claim the marbete between the read and
