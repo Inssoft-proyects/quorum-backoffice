@@ -10,6 +10,8 @@ import type { FastifyBaseLogger } from 'fastify';
 import { AppError } from '../lib/errors';
 import { maskCode, sha256Hex } from '../lib/marbete-id';
 import { PgMarbeteRepo } from '../repositories/pg-marbetes';
+import { PgDeviceEnrollmentRepo } from '../repositories/pg-device-enrollments';
+import { PgDispositivoRepo } from '../repositories/pg-dispositivos';
 import { PgStudentRepo } from '../repositories/pg-students';
 import { OtpClient } from './otp-client';
 import { AuditService } from './audit-service';
@@ -260,6 +262,20 @@ export class MarbetesService {
       } else {
         nextAssignedStudentId = await this.resolveCanvasStudent(req.canvasUserId);
       }
+      const reassigningStudent =
+        existing.assigned_student_id !== null &&
+        existing.assigned_student_id !== nextAssignedStudentId;
+      if (reassigningStudent) {
+        updated = await this.reassignMarbeteWithCleanup(
+          actor,
+          id,
+          nextAssignedStudentId,
+          before,
+          otpResult.otpId,
+          meta,
+        );
+        return this.toDetail(updated);
+      }
       const set = await this.repo.assign(id, nextAssignedStudentId);
       if (!set) throw AppError.notFound(`marbete ${id} not found`);
       const refreshed = await this.repo.findById(id);
@@ -288,6 +304,91 @@ export class MarbetesService {
       userAgent: meta.userAgent ?? null,
     });
     return this.toDetail(updated);
+  }
+
+  /**
+   * S1: reassigning a marbete to another student (or unassigning it) must not
+   * leave the previously bound device authorized for that marbete. In one
+   * transaction the current delivery is returned, the previously bound device
+   * is soft-revoked, and the marbete's student is updated with its audit rows.
+   */
+  private async reassignMarbeteWithCleanup(
+    actor: string,
+    id: number,
+    nextAssignedStudentId: number | null,
+    before: ReturnType<PgMarbeteRepo['toResponse']>,
+    otpId: string,
+    meta: RequestMeta,
+  ): Promise<import('../repositories/pg-marbetes').MarbeteRow> {
+    const txPool = this.deps.pool as unknown as {
+      tx<T>(fn: (client: import('pg').PoolClient) => Promise<T>): Promise<T>;
+    };
+    return txPool.tx(async (client) => {
+      const audit = new AuditService(client);
+      const assignments = new PgDeviceEnrollmentRepo(client);
+      const current = await assignments.findCurrentAssignmentByMarbeteForUpdate(id);
+      if (current) {
+        const returned = await assignments.returnAssignment({
+          assignmentId: current.id,
+          devueltoPor: actor,
+          motivo: 'replaced',
+        });
+        if (returned) {
+          await audit.write({
+            actorId: actor,
+            action: 'dispositivo.devuelto',
+            entityType: 'device_assignment',
+            entityId: String(returned.id),
+            metadata: {
+              assignment_id: returned.id,
+              dispositivo_id: returned.dispositivo_id,
+              marbete_id: returned.marbete_id,
+            },
+            otpId,
+            ip: meta.ip ?? null,
+            userAgent: meta.userAgent ?? null,
+          });
+          const dispositivos = new PgDispositivoRepo(client);
+          const previousDevice = await dispositivos.findById(returned.dispositivo_id);
+          if (previousDevice?.status === 'active') {
+            const revoked = await dispositivos.softRevoke(
+              previousDevice.id,
+              'marbete_reasignado',
+            );
+            if (revoked) {
+              await audit.write({
+                actorId: actor,
+                action: 'dispositivo.revoke',
+                entityType: 'dispositivo',
+                entityId: String(revoked.id),
+                beforeJson: dispositivos.toResponse(previousDevice),
+                afterJson: dispositivos.toResponse(revoked),
+                otpId,
+                ip: meta.ip ?? null,
+                userAgent: meta.userAgent ?? null,
+              });
+            }
+          }
+        }
+      }
+      const repo = new PgMarbeteRepo(client);
+      const set = await repo.assign(id, nextAssignedStudentId);
+      if (!set) throw AppError.notFound(`marbete ${id} not found`);
+      const refreshed = await repo.findById(id);
+      const after = refreshed ?? set;
+      await audit.write({
+        actorId: actor,
+        action: 'marbete.assign',
+        entityType: 'marbete',
+        entityId: after.public_uid,
+        beforeJson: before,
+        afterJson: repo.toResponse(after),
+        otpId,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+      return after;
+    });
   }
 
   async delete(

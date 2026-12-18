@@ -87,4 +87,161 @@ describe('DeviceRequestAdminService approval conflicts', () => {
 
     expect(error).toMatchObject({ code: 'deny.device_already_bound', httpStatus: 409 });
   });
+
+  it('revokes the previously assigned device when a marbete is reassigned to a new device', async () => {
+    const client = { query: jest.fn(async () => ({ rows: [] })) };
+    const previousDevice = {
+      id: 77,
+      serial_number: 'SN-PREVIOUS',
+      brand: null,
+      model: null,
+      status: 'active' as const,
+      created_at: new Date('2026-01-01T00:00:00.000Z'),
+      created_by: 'admin',
+      revoked_at: null,
+      revoked_reason: null,
+    };
+    const revokedDevice = {
+      ...previousDevice,
+      status: 'revoked' as const,
+      revoked_at: new Date('2026-01-02T00:00:00.000Z'),
+      revoked_reason: 'marbete_reasignado',
+    };
+    const softRevoke = jest.fn(async () => revokedDevice);
+    const findById = jest.fn(async () => previousDevice);
+    const dispositivoRepo = {
+      findBySerialNumber: jest.fn(async () => ({
+        id: 55,
+        serial_number: 'SN-REVOKED-1',
+        status: 'active',
+      })),
+      insert: jest.fn(),
+      reactivate: jest.fn(),
+      findById,
+      softRevoke,
+      toResponse: (row: unknown) => row,
+    };
+    const repo: DeviceRequestAdminRepoLike = {
+      findByRequestId: jest.fn(async () => pendingRow({ marbete_id: 20 })),
+      list: jest.fn(async () => ({ rows: [], total: 0 })),
+      decide: jest.fn(async () => pendingRow({ status: 'approved', device_id: 55 })),
+      assignDevice: jest.fn(async () => ({ id: 88, marbete_id: 20, student_id: 11 })),
+      insertEvent: jest.fn(async () => undefined),
+      findCurrentAssignment: jest.fn(async () => null),
+      findCurrentAssignmentByMarbete: jest.fn(async () => ({
+        id: 50,
+        dispositivo_id: 77,
+        student_id: 12,
+      })),
+      returnAssignment: jest.fn(async () => ({
+        id: 50,
+        dispositivo_id: 77,
+        marbete_id: 20,
+        student_id: 12,
+      })),
+    };
+    const service = new DeviceRequestAdminService({
+      pool: {} as pg.Pool,
+      tx: <T>(fn: (c: pg.PoolClient) => Promise<T>) => fn(client as unknown as pg.PoolClient),
+      log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      otp: { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })) } as never,
+      repoFactory: () => repo,
+      dispositivoRepoFactory: () => dispositivoRepo as never,
+    });
+
+    await service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin');
+
+    expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
+    const auditCalls = (client.query as jest.Mock).mock.calls.filter(
+      (call: unknown[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO audit_log'),
+    );
+    const actions = auditCalls.map((call: unknown[]) => (call[1] as unknown[])[2]);
+    expect(actions).toContain('dispositivo.revoke');
+    expect(actions).toContain('dispositivo.devuelto');
+    expect(actions).toContain('dispositivo.entrega_reemplazada');
+  });
+
+  it('expires another device approved request for the same marbete and revokes that device', async () => {
+    const client = { query: jest.fn(async () => ({ rows: [] })) };
+    const otherRow = pendingRow({
+      id: 5,
+      request_id: '00000000-0000-4000-8000-000000000099',
+      serial_number: 'SN-OLD',
+      status: 'approved',
+      device_id: 77,
+    });
+    const oldDevice = {
+      id: 77,
+      serial_number: 'SN-OLD',
+      brand: null,
+      model: null,
+      status: 'active' as const,
+      created_at: new Date('2026-01-01T00:00:00.000Z'),
+      created_by: 'admin',
+      revoked_at: null,
+      revoked_reason: null,
+    };
+    const revokedDevice = {
+      ...oldDevice,
+      status: 'revoked' as const,
+      revoked_at: new Date('2026-01-02T00:00:00.000Z'),
+      revoked_reason: 'marbete_reasignado',
+    };
+    const softRevoke = jest.fn(async () => revokedDevice);
+    const expireApprovedRequest = jest.fn(async () => ({
+      ...otherRow,
+      status: 'expired' as const,
+    }));
+    const insertEvent = jest.fn(async () => undefined);
+    const repo: DeviceRequestAdminRepoLike = {
+      findByRequestId: jest.fn(async () => pendingRow({ marbete_id: 20 })),
+      list: jest.fn(async () => ({ rows: [], total: 0 })),
+      decide: jest.fn(async () => pendingRow({ status: 'approved', device_id: 55 })),
+      assignDevice: jest.fn(async () => ({ id: 88, marbete_id: 20, student_id: 11 })),
+      insertEvent,
+      findCurrentAssignment: jest.fn(async () => null),
+      findCurrentAssignmentByMarbete: jest.fn(async () => null),
+      returnAssignment: jest.fn(async () => null),
+      findApprovedByMarbeteExcludingSerial: jest.fn(async () => [otherRow]),
+      expireApprovedRequest,
+    };
+    const dispositivoRepo = {
+      findBySerialNumber: jest.fn(async () => ({
+        id: 55,
+        serial_number: 'SN-REVOKED-1',
+        status: 'active',
+      })),
+      findById: jest.fn(async (id: number) => (id === 77 ? oldDevice : null)),
+      insert: jest.fn(),
+      reactivate: jest.fn(),
+      softRevoke,
+      toResponse: (row: unknown) => row,
+    };
+    const service = new DeviceRequestAdminService({
+      pool: {} as pg.Pool,
+      tx: <T>(fn: (c: pg.PoolClient) => Promise<T>) => fn(client as unknown as pg.PoolClient),
+      log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
+      otp: { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })) } as never,
+      repoFactory: () => repo,
+      dispositivoRepoFactory: () => dispositivoRepo as never,
+    });
+
+    await service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin');
+
+    expect(expireApprovedRequest).toHaveBeenCalledWith(otherRow.request_id);
+    expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
+    const actions = (client.query as jest.Mock).mock.calls
+      .filter((call: unknown[]) => typeof call[0] === 'string' && call[0].includes('INSERT INTO audit_log'))
+      .map((call: unknown[]) => (call[1] as unknown[])[2]);
+    expect(actions).toEqual(
+      expect.arrayContaining(['device_request.expire', 'dispositivo.revoke']),
+    );
+    expect(insertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: otherRow.request_id,
+        fromStatus: 'approved',
+        toStatus: 'expired',
+      }),
+    );
+  });
 });

@@ -100,6 +100,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0037_device_request_events_repair.sql',
       '0038_audit_action_device_purge.sql',
       '0039_audit_action_device_request_expire.sql',
+      '0040_reconcile_device_request_single_approved.sql',
       '0041_push_occurrences_title.sql',
     ]);
     expect(result.skipped).toEqual([]);
@@ -148,6 +149,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0037_device_request_events_repair.sql',
       '0038_audit_action_device_purge.sql',
       '0039_audit_action_device_request_expire.sql',
+      '0040_reconcile_device_request_single_approved.sql',
       '0041_push_occurrences_title.sql',
     ]);
   });

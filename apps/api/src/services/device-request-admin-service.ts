@@ -62,6 +62,9 @@ export interface DispositivoWriteRepoLike {
     id: number,
     args: { brand?: string | null; model?: string | null },
   ): Promise<DispositivoRow | null>;
+  findById?(id: number): Promise<DispositivoRow | null>;
+  softRevoke?(id: number, reason: string): Promise<DispositivoRow | null>;
+  toResponse?(row: DispositivoRow): unknown;
 }
 
 /** The narrow read/write surface the queue and the decisions need. */
@@ -101,6 +104,11 @@ export interface DeviceRequestAdminRepoLike {
     marbete_id: number;
     student_id: number | null;
   } | null>;
+  findApprovedByMarbeteExcludingSerial?(args: {
+    marbeteId: number;
+    serialNumber: string;
+  }): Promise<DeviceRequestRow[]>;
+  expireApprovedRequest?(requestId: string): Promise<DeviceRequestRow | null>;
   lockSerial?(serialNumber: string): Promise<void>;
   insertEvent(args: {
     requestId: string;
@@ -417,6 +425,15 @@ export class DeviceRequestAdminService {
           userAgent: meta.userAgent ?? null,
         });
       }
+      await this.supersedePriorDeviceApprovals(
+        client,
+        txRepo,
+        existing,
+        dispositivoId,
+        actor,
+        otpId,
+        meta,
+      );
     }
 
     const decided = await txRepo.decide({
@@ -523,7 +540,118 @@ export class DeviceRequestAdminService {
       ip: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
     });
+    const dispositivos = this.dispositivoRepoFactory(client);
+    const previous = await dispositivos.findById?.(returned.dispositivo_id);
+    if (previous?.status === 'active' && dispositivos.softRevoke) {
+      const revoked = await dispositivos.softRevoke(previous.id, 'marbete_reasignado');
+      if (revoked) {
+        await audit.write({
+          actorId: actor,
+          action: 'dispositivo.revoke',
+          entityType: 'dispositivo',
+          entityId: String(revoked.id),
+          beforeJson: dispositivos.toResponse?.(previous),
+          afterJson: dispositivos.toResponse?.(revoked),
+          otpId,
+          ip: meta.ip ?? null,
+          userAgent: meta.userAgent ?? null,
+        });
+      }
+    }
     return true;
+  }
+
+  /**
+   * A marbete must keep a single approved device. When a request is approved,
+   * any other approved request for the same marbete is expired and its device
+   * revoked if it is still active and not in use with another marbete.
+   */
+  private async supersedePriorDeviceApprovals(
+    client: pg.PoolClient,
+    txRepo: DeviceRequestAdminRepoLike,
+    request: DeviceRequestRow,
+    dispositivoId: number,
+    actor: string,
+    otpId: string,
+    meta: DeviceRequestAdminMeta,
+  ): Promise<void> {
+    if (!txRepo.findApprovedByMarbeteExcludingSerial || !txRepo.expireApprovedRequest) return;
+    const others = await txRepo.findApprovedByMarbeteExcludingSerial({
+      marbeteId: request.marbete_id,
+      serialNumber: request.serial_number,
+    });
+    const dispositivos = this.dispositivoRepoFactory(client);
+    const audit = new AuditService(client as unknown as pg.Pool);
+    for (const other of others) {
+      const expired = await txRepo.expireApprovedRequest(other.request_id);
+      if (!expired) continue;
+      await txRepo.insertEvent({
+        requestId: expired.request_id,
+        fromStatus: 'approved',
+        toStatus: 'expired',
+        actorId: actor,
+        comment: null,
+      });
+      await audit.write({
+        actorId: actor,
+        action: 'device_request.expire',
+        entityType: 'device_request',
+        entityId: expired.request_id,
+        metadata: {
+          from_status: 'approved',
+          to_status: 'expired',
+          superseded_by: request.request_id,
+        },
+        otpId,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+      const otherDevice =
+        other.device_id !== null && dispositivos.findById
+          ? await dispositivos.findById(other.device_id)
+          : await dispositivos.findBySerialNumber(other.serial_number);
+      if (!otherDevice || otherDevice.id === dispositivoId) continue;
+      const current = txRepo.findCurrentAssignment
+        ? await txRepo.findCurrentAssignment(otherDevice.id)
+        : null;
+      if (current) {
+        if (current.marbete_id !== request.marbete_id || !txRepo.returnAssignment) continue;
+        const returned = await txRepo.returnAssignment({
+          assignmentId: current.id,
+          devueltoPor: actor,
+          motivo: 'replaced',
+        });
+        if (!returned) continue;
+        await audit.write({
+          actorId: actor,
+          action: 'dispositivo.devuelto',
+          entityType: 'device_assignment',
+          entityId: String(returned.id),
+          metadata: {
+            assignment_id: returned.id,
+            dispositivo_id: returned.dispositivo_id,
+            marbete_id: returned.marbete_id,
+          },
+          otpId,
+          ip: meta.ip ?? null,
+          userAgent: meta.userAgent ?? null,
+        });
+      }
+      if (otherDevice.status !== 'active' || !dispositivos.softRevoke) continue;
+      const revoked = await dispositivos.softRevoke(otherDevice.id, 'marbete_reasignado');
+      if (!revoked) continue;
+      await audit.write({
+        actorId: actor,
+        action: 'dispositivo.revoke',
+        entityType: 'dispositivo',
+        entityId: String(revoked.id),
+        beforeJson: dispositivos.toResponse?.(otherDevice),
+        afterJson: dispositivos.toResponse?.(revoked),
+        otpId,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+    }
   }
 
   private toDecisionResult(

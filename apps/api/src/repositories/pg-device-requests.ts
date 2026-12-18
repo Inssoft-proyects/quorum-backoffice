@@ -292,6 +292,42 @@ export class PgDeviceRequestRepo {
   }
 
   /**
+   * Approved requests for a marbete whose serial is not the excluded one.
+   * Used on approval so a marbete never keeps a second approved device.
+   */
+  async findApprovedByMarbeteExcludingSerial(args: {
+    marbeteId: number;
+    serialNumber: string;
+  }): Promise<DeviceRequestRow[]> {
+    const r = await this.client.query<DeviceRequestRow>(
+      `SELECT ${ROW_COLUMNS}
+         FROM device_requests dr
+        WHERE dr.marbete_id = $1
+          AND dr.status = 'approved'
+          AND lower(btrim(dr.serial_number)) <> lower(btrim($2))
+        ORDER BY dr.decided_at DESC NULLS LAST, dr.id DESC`,
+      [args.marbeteId, args.serialNumber],
+    );
+    return r.rows;
+  }
+
+  /** Expire one approved request (compare-and-set on status = approved). */
+  async expireApprovedRequest(requestId: string): Promise<DeviceRequestRow | null> {
+    const r = await this.client.query<DeviceRequestRow>(
+      `WITH expired AS (
+         UPDATE device_requests
+            SET status = 'expired'::device_request_status
+          WHERE request_id = $1
+            AND status = 'approved'
+          RETURNING *
+       )
+       SELECT ${ROW_COLUMNS} FROM expired dr`,
+      [requestId],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /**
    * Read a request by its public id. The serial binding is applied by the
    * service (it compares `row.serial_number` with the serial presented in the
    * query string) so the repository stays a thin data-access layer.

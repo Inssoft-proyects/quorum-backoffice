@@ -93,4 +93,225 @@ describe('DeviceMarbeteResolutionService', () => {
       resolved_student_id: 9,
     });
   });
+
+  it('releases the delivery and revokes the previously bound device on rebind', async () => {
+    const events: unknown[] = [];
+    const marbetes = {
+      findByCodeHash: jest.fn(async () => null),
+      findByPublicUid: jest.fn(async () =>
+        marbete({ public_uid: '123456', assigned_student_id: 7 }),
+      ),
+      insert: jest.fn(),
+      studentOf: jest.fn(async (id: number) =>
+        id === 7 ? student({ id: 7, sis_id: '999999' }) : null,
+      ),
+      rebind: jest.fn(async () => marbete({ assigned_student_id: 9 })),
+    };
+    const students = {
+      findBySisId: jest.fn(async () => student({ id: 9, sis_id: '123456' })),
+      insertSisOnly: jest.fn(),
+    };
+    const returnAssignment = jest.fn(async () => ({
+      id: 50,
+      dispositivo_id: 77,
+      marbete_id: 1,
+    }));
+    const softRevoke = jest.fn(async () => ({ id: 77, status: 'revoked' }));
+    const service = new DeviceMarbeteResolutionService({
+      marbetes,
+      students,
+      audit: { write: async (input: unknown) => { events.push(input); } },
+      deviceAssignments: {
+        findCurrentAssignmentByMarbete: jest.fn(async () => ({
+          id: 50,
+          dispositivo_id: 77,
+          marbete_id: 1,
+        })),
+        returnAssignment,
+      },
+      dispositivos: {
+        findById: jest.fn(async () => ({ id: 77, status: 'active' })),
+        softRevoke,
+        toResponse: (row: unknown) => row,
+      },
+    });
+
+    await service.resolve('123456', actor);
+
+    expect(returnAssignment).toHaveBeenCalledWith({
+      assignmentId: 50,
+      devueltoPor: '4',
+      motivo: 'replaced',
+    });
+    expect(softRevoke).toHaveBeenCalledWith(77, 'marbete_reasignado');
+    const actions = events.map((e) => (e as { action: string }).action);
+    expect(actions).toEqual(
+      expect.arrayContaining(['marbete.assign', 'dispositivo.devuelto', 'dispositivo.revoke']),
+    );
+  });
+
+  it('runs rebind, delivery release, device revocation and audits inside one transaction', async () => {
+    const order: string[] = [];
+    const service = new DeviceMarbeteResolutionService({
+      marbetes: {
+        findByCodeHash: jest.fn(async () => null),
+        findByPublicUid: jest.fn(async () =>
+          marbete({ public_uid: '123456', assigned_student_id: 7 }),
+        ),
+        insert: jest.fn(),
+        studentOf: jest.fn(async (id: number) =>
+          id === 7 ? student({ id: 7, sis_id: '999999' }) : null,
+        ),
+        rebind: jest.fn(async () => {
+          order.push('rebind');
+          return marbete({ assigned_student_id: 9 });
+        }),
+      },
+      students: {
+        findBySisId: jest.fn(async () => student({ id: 9, sis_id: '123456' })),
+        insertSisOnly: jest.fn(),
+      },
+      audit: {
+        write: async (input: unknown) => {
+          order.push(`audit:${(input as { action: string }).action}`);
+        },
+      },
+      deviceAssignments: {
+        findCurrentAssignmentByMarbete: jest.fn(async () => ({
+          id: 50,
+          dispositivo_id: 77,
+          marbete_id: 1,
+        })),
+        returnAssignment: jest.fn(async () => {
+          order.push('returnAssignment');
+          return { id: 50, dispositivo_id: 77, marbete_id: 1 };
+        }),
+      },
+      dispositivos: {
+        findById: jest.fn(async () => ({ id: 77, status: 'active' })),
+        softRevoke: jest.fn(async () => {
+          order.push('softRevoke');
+          return { id: 77, status: 'revoked' };
+        }),
+        toResponse: (row: unknown) => row,
+      },
+      transaction: (async <T,>(fn: (client: never) => Promise<T>): Promise<T> => {
+        order.push('tx:begin');
+        const result = await fn({} as never);
+        order.push('tx:end');
+        return result;
+      }) as never,
+    });
+
+    await service.resolve('123456', actor);
+
+    expect(order[0]).toBe('tx:begin');
+    expect(order[order.length - 1]).toBe('tx:end');
+    expect(order.indexOf('rebind')).toBeGreaterThan(-1);
+    expect(order.indexOf('rebind')).toBeLessThan(order.indexOf('returnAssignment'));
+    expect(order.indexOf('softRevoke')).toBeLessThan(order.indexOf('tx:end'));
+  });
+
+  it('rolls back the rebind when releasing the delivery fails', async () => {
+    let assignedStudentId = 7;
+    const audits: unknown[] = [];
+    const softRevoke = jest.fn();
+    const service = new DeviceMarbeteResolutionService({
+      marbetes: {
+        findByCodeHash: jest.fn(async () => null),
+        findByPublicUid: jest.fn(async () =>
+          marbete({ public_uid: '123456', assigned_student_id: 7 }),
+        ),
+        insert: jest.fn(),
+        studentOf: jest.fn(async (id: number) =>
+          id === 7 ? student({ id: 7, sis_id: '999999' }) : null,
+        ),
+        rebind: jest.fn(async () => {
+          assignedStudentId = 9;
+          return marbete({ assigned_student_id: 9 });
+        }),
+      },
+      students: {
+        findBySisId: jest.fn(async () => student({ id: 9, sis_id: '123456' })),
+        insertSisOnly: jest.fn(),
+      },
+      audit: { write: async (input: unknown) => { audits.push(input); } },
+      deviceAssignments: {
+        findCurrentAssignmentByMarbete: jest.fn(async () => ({
+          id: 50,
+          dispositivo_id: 77,
+          marbete_id: 1,
+        })),
+        returnAssignment: jest.fn(async () => {
+          throw new Error('delivery_return_failed');
+        }),
+      },
+      dispositivos: {
+        findById: jest.fn(async () => ({ id: 77, status: 'active' })),
+        softRevoke,
+        toResponse: (row: unknown) => row,
+      },
+      transaction: (async <T,>(fn: (client: never) => Promise<T>): Promise<T> => {
+        const snapshot = assignedStudentId;
+        try {
+          return await fn({} as never);
+        } catch (error) {
+          assignedStudentId = snapshot;
+          throw error;
+        }
+      }) as never,
+    });
+
+    await expect(service.resolve('123456', actor)).rejects.toThrow('delivery_return_failed');
+    expect(assignedStudentId).toBe(7);
+    expect(softRevoke).not.toHaveBeenCalled();
+    expect(audits).toEqual([]);
+  });
+
+  it('returns the delivery without revoking when the previous device is already revoked', async () => {
+    const events: unknown[] = [];
+    const softRevoke = jest.fn();
+    const service = new DeviceMarbeteResolutionService({
+      marbetes: {
+        findByCodeHash: jest.fn(async () => null),
+        findByPublicUid: jest.fn(async () =>
+          marbete({ public_uid: '123456', assigned_student_id: 7 }),
+        ),
+        insert: jest.fn(),
+        studentOf: jest.fn(async (id: number) =>
+          id === 7 ? student({ id: 7, sis_id: '999999' }) : null,
+        ),
+        rebind: jest.fn(async () => marbete({ assigned_student_id: 9 })),
+      },
+      students: {
+        findBySisId: jest.fn(async () => student({ id: 9, sis_id: '123456' })),
+        insertSisOnly: jest.fn(),
+      },
+      audit: { write: async (input: unknown) => { events.push(input); } },
+      deviceAssignments: {
+        findCurrentAssignmentByMarbete: jest.fn(async () => ({
+          id: 50,
+          dispositivo_id: 77,
+          marbete_id: 1,
+        })),
+        returnAssignment: jest.fn(async () => ({
+          id: 50,
+          dispositivo_id: 77,
+          marbete_id: 1,
+        })),
+      },
+      dispositivos: {
+        findById: jest.fn(async () => ({ id: 77, status: 'revoked' })),
+        softRevoke,
+        toResponse: (row: unknown) => row,
+      },
+    });
+
+    await service.resolve('123456', actor);
+
+    expect(softRevoke).not.toHaveBeenCalled();
+    const actions = events.map((e) => (e as { action: string }).action);
+    expect(actions).toContain('dispositivo.devuelto');
+    expect(actions).not.toContain('dispositivo.revoke');
+  });
 });
