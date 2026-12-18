@@ -1,5 +1,9 @@
 import type pg from 'pg';
-import { buildDeviceRevokedMessage, FcmClient } from '../lib/fcm-client';
+import {
+  buildDeviceRevokedMessage,
+  FcmClient,
+  type DeviceRevokedReason,
+} from '../lib/fcm-client';
 
 type Db = pg.Pool | pg.PoolClient;
 
@@ -10,7 +14,7 @@ export interface DeviceRevokedLogger {
 
 /** Minimal surface the revocation paths need; tests can substitute a fake. */
 export interface DeviceRevokedPushLike {
-  notify(deviceIds: number[]): Promise<void>;
+  notify(deviceIds: number[], reason?: DeviceRevokedReason): Promise<void>;
 }
 
 export interface DeviceRevokedPushDeps {
@@ -54,7 +58,10 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
     this.now = deps.now ?? (() => new Date());
   }
 
-  async notify(deviceIds: number[]): Promise<void> {
+  async notify(
+    deviceIds: number[],
+    reason: DeviceRevokedReason = 'marbete_reasignado',
+  ): Promise<void> {
     const ids = Array.from(
       new Set(deviceIds.filter((id) => Number.isInteger(id) && id > 0)),
     );
@@ -81,7 +88,7 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
           ORDER BY installation_id`,
         [ids, projectId, environment],
       );
-      const message = buildDeviceRevokedMessage({ now: this.now() });
+      const message = buildDeviceRevokedMessage({ now: this.now(), reason });
       let sent = 0;
       let invalid = 0;
       let failed = 0;

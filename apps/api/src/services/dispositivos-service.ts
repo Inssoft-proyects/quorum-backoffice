@@ -507,6 +507,7 @@ export class DispositivosService {
       ip: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
     });
+    await this.deviceRevokedPush?.notify([row.id], 'dispositivo_revocado');
     return this.toDetail(row);
   }
 

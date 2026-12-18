@@ -121,6 +121,36 @@ describe('DeviceRevokedPushService', () => {
     );
   });
 
+  it('uses the administrator-revocation text when reason is dispositivo_revocado', async () => {
+    const db = { query: jest.fn(async () => ({ rows: [row] })) };
+    const fcm = { send: jest.fn(async () => undefined) };
+    const service = new DeviceRevokedPushService({
+      db: db as never,
+      fcm,
+      projectId: 'p',
+      environment: 'qa',
+      now: () => new Date('2026-12-19T00:00:00Z'),
+    });
+
+    await service.notify([5], 'dispositivo_revocado');
+
+    expect(fcm.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.objectContaining({
+          notification: {
+            title: 'Acceso revocado',
+            body: 'El acceso de este dispositivo fue revocado por un administrador.',
+          },
+          data: expect.objectContaining({
+            type: 'device_revoked',
+            reason: 'dispositivo_revocado',
+            action: 'logout',
+          }),
+        }),
+      }),
+    );
+  });
+
   it('builds a PII-free device_revoked FCM message with the existing Android channel', () => {
     const message = buildDeviceRevokedMessage({ now: new Date('2026-12-19T00:00:00Z') });
     expect(message.notification.title).toBe('Acceso revocado');
