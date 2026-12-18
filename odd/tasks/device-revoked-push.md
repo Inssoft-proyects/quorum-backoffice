@@ -24,3 +24,4 @@ Branch: `feat/device-revoked-push` (from `main`). Scope: `quorum-backoffice` API
 ## Delivery slice
 
 - Single work-unit commit on branch `feat/device-revoked-push`: T1–T3 (notifier, hooks, docs, tests; ~443 authored lines).
+- L6 (entrega y despliegue, 2026-12-18): `main` avanzó a `04e6bd0` y se empujó a `origin/main`. Release del API: build de `packages/shared` y `apps/api`, respaldo `/opt/quorum-backoffice/apps/api/dist.rollback-20261218-201011` y `packages/shared/dist.rollback-20261218-201011`, copia de `dist`, sin migraciones nuevas, `rollout restart`/`status` de `quorum-backoffice-api` (pod `quorum-backoffice-api-5fb6dcc578-rkg7c`, 1/1, 0 reintentos), `readyz` y `healthz` 200. Verificado en el pod: `buildDeviceRevokedMessage` presente y variables `FCM_PROJECT_ID`, `FCM_ENVIRONMENT` y `FCM_SERVICE_ACCOUNT_JSON` configuradas. Rollback: restaurar los `dist.rollback-20261218-201011` y `rollout restart`.
