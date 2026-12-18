@@ -186,6 +186,14 @@ async function seedDevice(
   return id;
 }
 
+async function seedCurrentAssignment(pool: Pool, dispositivoId: number, marbeteId: number, studentId: number): Promise<void> {
+  await pool.query(
+    `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, estado, entregado_por)
+     VALUES ($1, $2, $3, 'entregado', 'tester')`,
+    [dispositivoId, marbeteId, studentId],
+  );
+}
+
 async function auditCount(
   pool: Pool,
   outcome: string,
@@ -385,12 +393,13 @@ describe('POST /api/v1/mfa/authenticate — M1 endpoint (integration, real PG)',
     // AND a device with the matching serial. Fase 2 retired
     // `dispositivos.assigned_student_id`; the device is a shared
     // approved allowlist, not an identity factor.
-    await seedMarbete(pool, {
+    const marbeteId = await seedMarbete(pool, {
       code: CODE_HAPPY,
       publicUid: 'm-HAPPY',
       assignedStudentId: studentId,
     });
-    await seedDevice(pool, { serial: SERIAL_HAPPY });
+    const deviceId = await seedDevice(pool, { serial: SERIAL_HAPPY });
+    await seedCurrentAssignment(pool, deviceId, marbeteId, studentId);
     await seedDevice(pool, { serial: SERIAL_OTHER });
   });
 
@@ -528,12 +537,13 @@ describe('POST /api/v1/mfa/authenticate — M1 endpoint (integration, real PG)',
       true,
       null,
     );
-    await seedMarbete(pool, {
+    const noMatriculaMarbeteId = await seedMarbete(pool, {
       code: 'CODE-SYN-NO-SIS-1234',
       publicUid: 'm-SYNNOSIS',
       assignedStudentId: noMatriculaStudentId,
     });
-    await seedDevice(pool, { serial: 'SN-MFA-SYNNOSIS' });
+    const noMatriculaDeviceId = await seedDevice(pool, { serial: 'SN-MFA-SYNNOSIS' });
+    await seedCurrentAssignment(pool, noMatriculaDeviceId, noMatriculaMarbeteId, noMatriculaStudentId);
     const r = await app.inject({
       method: 'POST',
       url: '/api/v1/mfa/authenticate',
@@ -700,11 +710,7 @@ describe('POST /api/v1/mfa/authenticate — M1 endpoint (integration, real PG)',
     expect(r.json()).toMatchObject({ code: 'deny.device_unknown' });
   });
 
-  it('device (unassigned): 201 — unassigned device passes (shared device allowlist)', async () => {
-    // Fase 2 retired `dispositivos.assigned_student_id`; the
-    // device is purely a shared approved-allowlist factor, so
-    // any active, non-revoked device is accepted regardless of
-    // any (now-absent) owner column.
+  it('device without a current matching assignment: 401 deny.device_unknown', async () => {
     await seedDevice(pool, { serial: 'SN-MFA-UNASSIGNED' });
     const r = await app.inject({
       method: 'POST',
@@ -714,19 +720,19 @@ describe('POST /api/v1/mfa/authenticate — M1 endpoint (integration, real PG)',
         happyBody({ serial_number: 'SN-MFA-UNASSIGNED' }),
       ),
     });
-    expect(r.statusCode).toBe(201);
-    expect((r.json() as { canvas_user_id: number }).canvas_user_id).toBe(CANVAS_HAPPY);
+    expect(r.statusCode).toBe(401);
+    expect(r.json()).toMatchObject({ code: 'deny.device_unknown' });
   });
 
-  it('device bound to a different student: 201 — binding is not enforced (device is an allowlist)', async () => {
+  it('device without matching marbete assignment denies despite active device', async () => {
     const r = await app.inject({
       method: 'POST',
       url: '/api/v1/mfa/authenticate',
       headers: { 'content-type': 'application/json' },
       payload: JSON.stringify(happyBody({ serial_number: SERIAL_OTHER })),
     });
-    expect(r.statusCode).toBe(201);
-    expect((r.json() as { canvas_user_id: number }).canvas_user_id).toBe(CANVAS_HAPPY);
+    expect(r.statusCode).toBe(401);
+    expect(r.json()).toMatchObject({ code: 'deny.device_unknown' });
   });
 
   // -----------------------------------------------------------------

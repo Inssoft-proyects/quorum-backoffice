@@ -183,6 +183,7 @@ export interface MfaRepoLike {
   findMarbeteByCodeHash(codeHash: string): Promise<MfaMarbeteRow | null>;
   findStudentById(id: number): Promise<MfaStudentRow | null>;
   findDeviceBySerialNumber(serialNumber: string): Promise<MfaDeviceRow | null>;
+  findCurrentAssignmentByDeviceAndMarbete(dispositivoId: number, marbeteId: number): Promise<boolean>;
   insertStudentSession(args: {
     id: string;
     deviceId: number;
@@ -321,6 +322,15 @@ export class MfaAuthenticateService {
       // student assignment (shared classroom pool).
       const device = await repo.findDeviceBySerialNumber(input.serialNumber);
       if (!device || device.status !== 'active' || device.revoked_at !== null) {
+        return await this.deny(
+          { code: 'deny.device_unknown', message: 'device is unknown or revoked' },
+          student,
+          marbete,
+          meta,
+        );
+      }
+
+      if (!(await repo.findCurrentAssignmentByDeviceAndMarbete(device.id, marbete.id))) {
         return await this.deny(
           { code: 'deny.device_unknown', message: 'device is unknown or revoked' },
           student,

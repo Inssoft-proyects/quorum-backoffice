@@ -149,6 +149,17 @@ async function seedDevice(
   return id;
 }
 
+async function seedAssignment(
+  pool: Pool,
+  args: { deviceId: number; marbeteId: number; studentId: number },
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+     VALUES ($1, $2, $3, 'tester', 'entregado')`,
+    [args.deviceId, args.marbeteId, args.studentId],
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Suite
 // ---------------------------------------------------------------------------
@@ -221,9 +232,26 @@ describe('POST /api/v1/mfa/get-subject — S2S identity resolution (integration,
     const otherStudentId = await seedStudent(pool, CANVAS_OTHER, 'Other GetSubject Student', true);
     await seedStudent(pool, CANVAS_INACTIVE, 'Inactive GetSubject Student', false);
 
-    await seedMarbete(pool, { code: CODE_HAPPY, assignedStudentId: studentId });
-    await seedDevice(pool, { serial: SERIAL_HAPPY });
-    await seedDevice(pool, { serial: SERIAL_OTHER });
+    const happyMarbeteId = await seedMarbete(pool, {
+      code: CODE_HAPPY,
+      assignedStudentId: studentId,
+    });
+    const happyDeviceId = await seedDevice(pool, { serial: SERIAL_HAPPY });
+    const otherDeviceId = await seedDevice(pool, { serial: SERIAL_OTHER });
+    await seedAssignment(pool, {
+      deviceId: happyDeviceId,
+      marbeteId: happyMarbeteId,
+      studentId,
+    });
+    const otherMarbeteId = await seedMarbete(pool, {
+      code: 'GETSUBJ-OTHER-CODE-0001',
+      assignedStudentId: otherStudentId,
+    });
+    await seedAssignment(pool, {
+      deviceId: otherDeviceId,
+      marbeteId: otherMarbeteId,
+      studentId: otherStudentId,
+    });
   });
 
   // (a) transport-auth matrix -------------------------------------------------
@@ -352,13 +380,10 @@ describe('POST /api/v1/mfa/get-subject — S2S identity resolution (integration,
     expect(res.json()).toMatchObject({ code: 'deny.device_unknown' });
   });
 
-  it('(b5) device bound to a different student → 200 (device is an allowlist, not an identity factor)', async () => {
+  it('(b5) device assigned to a different marbete/student → 401 deny.device_unknown', async () => {
     const res = await inject({ marbete_code: CODE_HAPPY, serial_number: SERIAL_OTHER });
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({
-      canvas_user_id: CANVAS_HAPPY,
-      matricula: MATRICULA_HAPPY,
-    });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toMatchObject({ code: 'deny.device_unknown' });
   });
 
   // (d) validation ------------------------------------------------------------

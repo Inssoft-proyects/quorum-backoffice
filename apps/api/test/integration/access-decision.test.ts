@@ -141,12 +141,7 @@ async function seedDevice(
   args: {
     serial: string;
     status?: 'active' | 'revoked';
-    // Fase 2 retired `dispositivos.assigned_student_id`; the
-    // seed helper keeps the optional parameter for backward-
-    // compatible call sites but ignores it. The shared-device
-    // allowlist model binds the device to nothing — the access
-    // decision resolves the device by `canvas_user_id` via
-    // `findActiveOwnerBySerialAndCanvasId`.
+    assignToStudentId?: number;
   },
 ): Promise<number> {
   const r = await pool.query<{ id: number }>(
@@ -164,6 +159,20 @@ async function seedDevice(
           SET status = 'revoked', revoked_at = now(), revoked_reason = 'test'
         WHERE id = $1`,
       [id],
+    );
+  }
+  if (args.assignToStudentId !== undefined) {
+    const m = await pool.query<{ id: number }>(
+      `INSERT INTO marbetes (public_uid, code_hash, status, assigned_student_id, created_by)
+       VALUES ($1, $2, 'active', $3, 'tester') RETURNING id`,
+      [`MARBETE-${args.serial}`, 'b'.repeat(64), args.assignToStudentId],
+    );
+    const marbeteId = m.rows[0]?.id;
+    if (!marbeteId) throw new Error('marbete_seed_failed');
+    await pool.query(
+      `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+       VALUES ($1, $2, $3, 'tester', 'entregado')`,
+      [id, marbeteId, args.assignToStudentId],
     );
   }
   return id;
@@ -408,8 +417,8 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
     }
   });
 
-  it('(b5a) UNASSIGNED device → allow (shared device allowlist)', async () => {
-    const studentId = await seedStudent(pool, 70_200, 'Unassigned Device Student', true);
+  it('(b5a) UNASSIGNED device → device_unknown (requires current device-marbete assignment)', async () => {
+    await seedStudent(pool, 70_200, 'Unassigned Device Student', true);
     const serial = 'SN-B-UNASSIGNED';
     await seedDevice(pool, { serial });
     const body = JSON.stringify({
@@ -420,16 +429,15 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
     const r = await postSigned(app, '/api/v1/access-decisions', { body });
     expect(r.statusCode).toBe(200);
     const j = r.json() as { decision: string; student_id: number | null; denial: string | null };
-    expect(j.decision).toBe('allow');
-    expect(j.student_id).toBe(studentId);
-    expect(j.denial).toBeNull();
+    expect(j.decision).toBe('deny');
+    expect(j.denial).toBe('deny.device_unknown');
     expect(JSON.stringify(j)).not.toContain(serial);
   });
 
   it('(b5b) device_unknown (uniform) for a REVOKED device', async () => {
     const studentId = await seedStudent(pool, 70_210, 'Revoked Device Student', true);
     const serial = 'SN-B-REVOKED';
-    await seedDevice(pool, { serial, status: 'revoked' });
+    await seedDevice(pool, { serial, status: 'revoked', assignToStudentId: studentId });
     const body = JSON.stringify({
       device_id: serial,
       otp_proof: VALID_OTP,
@@ -443,11 +451,11 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
     expect(JSON.stringify(j)).not.toContain(serial);
   });
 
-  it('(b5c) device assigned to a DIFFERENT student → allow (binding not enforced)', async () => {
+  it('(b5c) device assigned to a DIFFERENT student → device_unknown', async () => {
     const rightId = await seedStudent(pool, 70_220, 'Right Owner', true);
-    const otherId = await seedStudent(pool, 70_221, 'Other Owner', true);
+    await seedStudent(pool, 70_221, 'Other Owner', true);
     const serial = 'SN-B-WRONG-OWNER';
-    await seedDevice(pool, { serial });
+    await seedDevice(pool, { serial, assignToStudentId: rightId });
     const body = JSON.stringify({
       device_id: serial,
       otp_proof: VALID_OTP,
@@ -456,16 +464,15 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
     const r = await postSigned(app, '/api/v1/access-decisions', { body });
     expect(r.statusCode).toBe(200);
     const j = r.json() as { decision: string; student_id: number | null; denial: string | null };
-    expect(j.decision).toBe('allow');
-    expect(j.student_id).toBe(otherId);
-    expect(j.denial).toBeNull();
+    expect(j.decision).toBe('deny');
+    expect(j.denial).toBe('deny.device_unknown');
     expect(JSON.stringify(j)).not.toContain(serial);
   });
 
   it('(b5d) device_unknown (uniform) for an INACTIVE student', async () => {
     const studentId = await seedStudent(pool, 70_230, 'Inactive Owner', false);
     const serial = 'SN-B-INACTIVE';
-    await seedDevice(pool, { serial });
+    await seedDevice(pool, { serial, assignToStudentId: studentId });
     const body = JSON.stringify({
       device_id: serial,
       otp_proof: VALID_OTP,
@@ -501,7 +508,7 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
   it('(c1) 200 {decision:allow, student_id} for active student + assigned active device + valid OTP', async () => {
     const studentId = await seedStudent(pool, 70_300, 'Happy Path Student', true);
     const serial = 'SN-C-HAPPY';
-    await seedDevice(pool, { serial });
+    await seedDevice(pool, { serial, assignToStudentId: studentId });
     const body = JSON.stringify({
       device_id: serial,
       otp_proof: VALID_OTP,
@@ -589,9 +596,6 @@ describe('POST /api/v1/access-decisions — B3.2 endpoint (integration, real PG)
       );
       const serial = `SN-D-LEAK-${sc.label.toUpperCase()}`;
       if (sc.deviceStatus !== undefined) {
-        // Fase 2 retired `dispositivos.assigned_student_id`; the
-        // device is a shared approved-allowlist factor, NOT bound
-        // to a student, so the seed helper drops the field.
         await seedDevice(pool, {
           serial,
           status: sc.deviceStatus,

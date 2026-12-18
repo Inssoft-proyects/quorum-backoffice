@@ -229,6 +229,18 @@ export class PgMfaRepo {
     return r.rows[0] ?? null;
   }
 
+  /** Check the exact device-marbete pair has a current delivered assignment. */
+  async findCurrentAssignmentByDeviceAndMarbete(dispositivoId: number, marbeteId: number): Promise<boolean> {
+    const r = await this.client.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM device_assignments
+          WHERE dispositivo_id = $1 AND marbete_id = $2 AND estado = 'entregado'
+       ) AS exists`,
+      [dispositivoId, marbeteId],
+    );
+    return r.rows[0]?.exists === true;
+  }
+
   /**
    * Insert a new MFA student session row. Mirrors the
    * `PgSessionRepo.insert` shape but extends the row with

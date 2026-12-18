@@ -13,9 +13,8 @@
  *     module no longer reads or writes it.
  *   - The previous `assignStudent()` write method is retired (the assign /
  *     unassign routes are gone with it).
- *   - `findActiveOwnerBySerialAndCanvasId` is INTENTIONALLY preserved: the
- *     shared-device allowlist model resolves the device by
- *     `s.canvas_user_id=$2`, never by the (now-gone) device→student FK.
+ *   - `findActiveOwnerBySerialAndCanvasId` requires the current device-marbete
+ *     assignment, and resolves the marbete's active assigned student.
  */
 import type pg from 'pg';
 import type {
@@ -39,7 +38,7 @@ export interface DispositivoRow {
 }
 
 /**
- * Result of a shared-device resolution check.
+ * Result of a current device-marbete/student resolution check.
  *
  * `owner` is the only field the caller's access decision consumes. It is
  * `true` ONLY when every fail-closed predicate holds:
@@ -49,9 +48,9 @@ export interface DispositivoRow {
  *   - the student with the supplied `canvas_user_id` is active in
  *     `students_cache` (`is_active = TRUE`).
  *
- * The device is an authorization factor (approved allowlist), NOT bound
- * to a student — phase 2 retired `dispositivos.assigned_student_id` and
- * the column is no longer consulted (or even present) in this query.
+ * The device is admitted only for its currently assigned marbete; phase 2
+ * retired `dispositivos.assigned_student_id`, so the active marbete FK
+ * supplies the student relationship.
  * `studentId` is the internal `students_cache.id` (NOT the canvas user
  * id, NOT the serial) resolved from the supplied canvas_user_id, returned
  * only on success. It is a bare numeric id so it can be logged or audited
@@ -212,23 +211,22 @@ export class PgDispositivoRepo {
   }
 
   /**
-   * B1 / Shared-device authorization: read-only resolution check.
+   * Current device-marbete authorization: read-only resolution check.
    *
    * Single SQL join that covers every fail-closed predicate in one
-   * round-trip. The device is an AUTHORIZATION factor (a shared
-   * "approved device" allowlist), NOT an identity factor — it is not
-   * bound to a student. The WHERE clause encodes:
+   * round-trip. The WHERE clause encodes:
    *
    *   - serial match (parameter $1)
    *   - device status = 'active' (revoked devices cannot authenticate)
    *   - device revoked_at IS NULL (soft-revoked devices deny)
    *   - students_cache.is_active = TRUE (graduated/withdrawn deny)
+   *   - current delivered device-marbete assignment
+   *   - active, non-deleted marbete assigned to the matching student
    *   - canvas_user_id match (parameter $2, resolves the student id)
    *
-   * The INNER JOIN drops rows that fail any status predicate, so a
-   * missing student, a revoked device, and a mismatched canvas_user_id
-   * all collapse into the same "no row" outcome. The device is never
-   * required to be assigned to that student (shared classroom pool).
+   * The joins drop rows that fail any predicate, collapsing absent or
+   * mismatched assignments, inactive records, and revoked devices into the
+   * same "no row" outcome.
    *
    * Returning a single boolean (plus the resolved student id) keeps
    * the surface minimal: callers get `{ owner: true, studentId }` on
@@ -242,7 +240,13 @@ export class PgDispositivoRepo {
     const r = await this.client.query<{ student_id: string }>(
       `SELECT s.id AS student_id
          FROM dispositivos d
-         JOIN students_cache s ON s.canvas_user_id = $2
+         JOIN device_assignments da ON da.dispositivo_id = d.id
+                                   AND da.estado = 'entregado'
+         JOIN marbetes m ON m.id = da.marbete_id
+                        AND m.status = 'active'
+                        AND m.deleted_at IS NULL
+         JOIN students_cache s ON s.id = m.assigned_student_id
+                              AND s.canvas_user_id = $2
         WHERE d.serial_number = $1
           AND d.status        = 'active'
           AND d.revoked_at    IS NULL

@@ -118,8 +118,6 @@ function makeStudentRow(overrides: Partial<MfaStudentRow> = {}): MfaStudentRow {
 }
 
 function makeDeviceRow(overrides: Partial<MfaDeviceRow> = {}): MfaDeviceRow {
-  // Fase 2 retired `dispositivos.assigned_student_id`; the device
-  // is now a shared approved allowlist (no per-row owner column).
   return {
     id: 200,
     serial_number: 'SN-UNIT-1',
@@ -167,6 +165,7 @@ interface ServiceBuildResult {
     setMarbete: (row: MfaMarbeteRow | null) => void;
     setStudent: (row: MfaStudentRow | null) => void;
     setDevice: (row: MfaDeviceRow | null) => void;
+    setAssignment: (value: boolean) => void;
     setMarbeteThrow: (err: Error | null) => void;
     setAuditQueryImpl: (
       impl: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number }>,
@@ -193,6 +192,7 @@ function buildService(opts: {
   let marbeteNext: MfaMarbeteRow | null = opts.marbete !== undefined ? opts.marbete : makeMarbeteRow();
   let studentNext: MfaStudentRow | null = opts.student !== undefined ? opts.student : makeStudentRow();
   let deviceNext: MfaDeviceRow | null = opts.device !== undefined ? opts.device : makeDeviceRow();
+  let assignmentNext = true;
   // The marbete lookup can be switched from "return a row" to
   // "throw an error" via setMarbeteThrow. Used by the new
   // dependency-fail tests to assert the catch-block behavior.
@@ -206,6 +206,7 @@ function buildService(opts: {
     }),
     findStudentById: jest.fn(async () => studentNext),
     findDeviceBySerialNumber: jest.fn(async () => deviceNext),
+    findCurrentAssignmentByDeviceAndMarbete: jest.fn(async () => assignmentNext),
     insertStudentSession: jest.fn(async (args) => {
       sessionInserts.push(args);
       return makeSessionRow({
@@ -316,6 +317,9 @@ function buildService(opts: {
       },
       setDevice: (row) => {
         deviceNext = row;
+      },
+      setAssignment: (value) => {
+        assignmentNext = value;
       },
       setMarbeteThrow: (err) => {
         marbeteThrow = err;
@@ -436,12 +440,7 @@ describe('MfaAuthenticateService.authenticate — policy order (unit, mocked OTP
     expect(built.otp.calls).toHaveLength(0);
   });
 
-  it('3c) any active device passes the device check (shared approved allowlist; fase 2 retired the per-row owner column)', async () => {
-    // The previous fase-1 contract checked
-    // `device.assigned_student_id IS NULL`; fase 2 retired the
-    // column. Any active, non-revoked device now passes the
-    // device check (the device is purely a shared allowlist
-    // factor, NOT bound to a student).
+  it('3c) a current assignment for the exact device and marbete proceeds to OTP', async () => {
     built.otp.setNext({ ok: false, reason: 'invalid' });
     await expect(built.service.authenticate(baseInput(), META)).rejects.toMatchObject({
       code: 'deny.otp_invalid',
@@ -449,20 +448,22 @@ describe('MfaAuthenticateService.authenticate — policy order (unit, mocked OTP
     expect(built.otp.calls).toHaveLength(1);
   });
 
-  // ---- (5) device binding is no longer enforced ----
-
-  it('4) any active device passes the device check (binding is not enforced; the previous "different student" case is now moot)', async () => {
-    // Before fase 2, this test asserted the device passed the
-    // check even when bound to a different student. Now that the
-    // binding column is gone, ANY active, non-revoked device
-    // passes — the explicit "different student" override is
-    // deleted.
-    built.otp.setNext({ ok: false, reason: 'invalid' });
-    await expect(built.service.authenticate(baseInput(), META)).rejects.toMatchObject({
-      code: 'deny.otp_invalid',
-    });
-    expect(built.otp.calls).toHaveLength(1);
-  });
+  it.each(['missing assignment', 'assignment for a different marbete'])(
+    '3d) %s denies with device_unknown without leaking inputs', async () => {
+      built.repo.setAssignment(false);
+      let caught: unknown;
+      try {
+        await built.service.authenticate(baseInput(), META);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toMatchObject({ code: 'deny.device_unknown' });
+      expect(JSON.stringify(caught, Object.getOwnPropertyNames(caught as Error))).not.toContain('PLAINTEXT-CODE-12345');
+      expect(JSON.stringify(caught, Object.getOwnPropertyNames(caught as Error))).not.toContain('SN-UNIT-1');
+      expect(JSON.stringify(caught, Object.getOwnPropertyNames(caught as Error))).not.toContain('123456');
+      expect(built.otp.calls).toHaveLength(0);
+    },
+  );
 
   // ---- (6..9) OTP outcomes ----
 
@@ -570,6 +571,7 @@ describe('MfaAuthenticateService.authenticate — policy order (unit, mocked OTP
       findMarbeteByCodeHash: jest.fn(async () => null),
       findStudentById: jest.fn(async () => null),
       findDeviceBySerialNumber: jest.fn(async () => null),
+      findCurrentAssignmentByDeviceAndMarbete: jest.fn(async () => false),
       insertStudentSession: jest.fn(async () => makeSessionRow()),
     } as unknown as MfaRepoLike;
     const fakePool = {

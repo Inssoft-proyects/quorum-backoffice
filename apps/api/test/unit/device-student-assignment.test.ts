@@ -82,7 +82,13 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (unit, mocked pg)
     // Every fail-closed guard must appear in the single SQL — any
     // omission would be a security regression.
     expect(sql).toMatch(/FROM\s+dispositivos\s+d/i);
-    expect(sql).toMatch(/JOIN\s+students_cache\s+s\s+ON\s+s\.canvas_user_id\s*=\s*\$2/i);
+    expect(sql).toMatch(/JOIN\s+device_assignments\s+da\s+ON\s+da\.dispositivo_id\s*=\s*d\.id/i);
+    expect(sql).toMatch(/da\.estado\s*=\s*'entregado'/i);
+    expect(sql).toMatch(/JOIN\s+marbetes\s+m\s+ON\s+m\.id\s*=\s*da\.marbete_id/i);
+    expect(sql).toMatch(/m\.status\s*=\s*'active'/i);
+    expect(sql).toMatch(/m\.deleted_at\s+IS\s+NULL/i);
+    expect(sql).toMatch(/JOIN\s+students_cache\s+s\s+ON\s+s\.id\s*=\s*m\.assigned_student_id/i);
+    expect(sql).toMatch(/s\.canvas_user_id\s*=\s*\$2/i);
     expect(sql).toMatch(/d\.serial_number\s*=\s*\$1/);
     expect(sql).toMatch(/d\.status\s*=\s*'active'/i);
     expect(sql).toMatch(/d\.revoked_at\s+IS\s+NULL/i);

@@ -82,6 +82,7 @@ function makeDeviceRow(overrides: Partial<MfaDeviceRow> = {}): MfaDeviceRow {
 interface RepoHarness {
   repo: MfaGetSubjectRepoLike;
   calls: { marbete: string[]; student: number[]; device: string[] };
+  setAssignment: (current: boolean) => void;
 }
 
 function makeRepo(opts: {
@@ -90,6 +91,7 @@ function makeRepo(opts: {
   device?: MfaDeviceRow | null;
 }): RepoHarness {
   const calls = { marbete: [] as string[], student: [] as number[], device: [] as string[] };
+  let assignmentCurrent = true;
   const repo: MfaGetSubjectRepoLike = {
     findMarbeteByCodeHash: jest.fn(async (h: string) => {
       calls.marbete.push(h);
@@ -103,8 +105,9 @@ function makeRepo(opts: {
       calls.device.push(s);
       return opts.device ?? null;
     }),
+    findCurrentAssignmentByDeviceAndMarbete: jest.fn(async () => assignmentCurrent),
   };
-  return { repo, calls };
+  return { repo, calls, setAssignment: (current) => { assignmentCurrent = current; } };
 }
 
 function makeService(repo: MfaGetSubjectRepoLike): MfaGetSubjectService {
@@ -287,6 +290,21 @@ describe('MfaGetSubjectService.resolve — policy order', () => {
     });
     expect(result).toEqual({ canvasUserId: 7001, matricula: 'A00001' });
   });
+
+  it.each(['missing assignment', 'assignment for a different marbete'])(
+    '%s → deny.device_unknown without leaking code or serial', async () => {
+      const harness = makeRepo({ marbete: makeMarbeteRow(), student: makeStudentRow(), device: makeDeviceRow() });
+      harness.setAssignment(false);
+      let caught: unknown;
+      try {
+        await makeService(harness.repo).resolve({ marbeteCode: RAW_CODE, serialNumber: RAW_SERIAL });
+      } catch (error) { caught = error; }
+      expect(caught).toMatchObject({ code: 'deny.device_unknown' });
+      const text = JSON.stringify(caught, Object.getOwnPropertyNames(caught as Error));
+      expect(text).not.toContain(RAW_CODE);
+      expect(text).not.toContain(RAW_SERIAL);
+    },
+  );
 
   it('device with active + non-revoked → resolves regardless of (now-absent) owner (binding not enforced)', async () => {
     // The previous contract tested `device.assigned_student_id = 999`;

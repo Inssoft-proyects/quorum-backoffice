@@ -96,6 +96,24 @@ async function seedDevice(
   return id;
 }
 
+async function seedAssignment(
+  pool: Pool,
+  args: { deviceId: number; studentId: number; publicUid: string },
+): Promise<void> {
+  const m = await pool.query<{ id: number }>(
+    `INSERT INTO marbetes (public_uid, code_hash, status, assigned_student_id, created_by)
+     VALUES ($1, $2, 'active', $3, 'tester') RETURNING id`,
+    [args.publicUid, 'a'.repeat(64), args.studentId],
+  );
+  const marbeteId = m.rows[0]?.id;
+  if (!marbeteId) throw new Error('marbete_seed_failed');
+  await pool.query(
+    `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+     VALUES ($1, $2, $3, 'tester', 'entregado')`,
+    [args.deviceId, marbeteId, args.studentId],
+  );
+}
+
 describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, real PG)', () => {
   let pool: Pool;
   let repo: PgDispositivoRepo;
@@ -125,11 +143,16 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
     await pool.end();
   });
 
-  it('returns owner=true for active device with matching canvas_user_id (fase 2 ignores the retired device→student FK)', async () => {
+  it('returns owner=true for active device with a current assignment to the matching student', async () => {
     const studentId = await seedStudent(pool, 50_001, 'Marie Curie', true);
-    await seedDevice(pool, {
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-HAPPY-1',
       status: 'active',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId,
+      publicUid: 'MARBETE-B1-HAPPY-1',
     });
 
     const result: DeviceOwnerCheck = await repo.findActiveOwnerBySerialAndCanvasId(
@@ -139,8 +162,8 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
     expect(result).toEqual({ owner: true, studentId });
   });
 
-  it('returns owner=true for an UNASSIGNED device + active student (shared device allowlist)', async () => {
-    const studentId = await seedStudent(pool, 50_002, 'Shared Device User', true);
+  it('returns owner=false for an UNASSIGNED device (no current device-marbete assignment)', async () => {
+    await seedStudent(pool, 50_002, 'Shared Device User', true);
     await seedDevice(pool, {
       serial: 'SN-B1-UNASSIGNED-1',
       status: 'active',
@@ -150,14 +173,19 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
       'SN-B1-UNASSIGNED-1',
       50_002,
     );
-    expect(result).toEqual({ owner: true, studentId });
+    expect(result).toEqual({ owner: false, studentId: null });
   });
 
   it('returns owner=false when the device is revoked (fail-closed)', async () => {
-    await seedStudent(pool, 50_003, 'Revoked Owner', true);
-    await seedDevice(pool, {
+    const studentId = await seedStudent(pool, 50_003, 'Revoked Owner', true);
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-REVOKED-1',
       status: 'revoked',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId,
+      publicUid: 'MARBETE-B1-REVOKED-1',
     });
 
     const result = await repo.findActiveOwnerBySerialAndCanvasId(
@@ -167,26 +195,36 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
     expect(result).toEqual({ owner: false, studentId: null });
   });
 
-  it('returns owner=true when the device was previously owned by a DIFFERENT student (binding not enforced)', async () => {
-    await seedStudent(pool, 50_004, 'Real Owner', true);
-    const impostorId = await seedStudent(pool, 50_005, 'Impostor', true);
-    await seedDevice(pool, {
+  it('returns owner=false when the device is assigned to a DIFFERENT student', async () => {
+    const realOwnerId = await seedStudent(pool, 50_004, 'Real Owner', true);
+    await seedStudent(pool, 50_005, 'Impostor', true);
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-OTHER-USER-1',
       status: 'active',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId: realOwnerId,
+      publicUid: 'MARBETE-B1-OTHER-USER-1',
     });
 
     const result = await repo.findActiveOwnerBySerialAndCanvasId(
       'SN-B1-OTHER-USER-1',
       50_005,
     );
-    expect(result).toEqual({ owner: true, studentId: impostorId });
+    expect(result).toEqual({ owner: false, studentId: null });
   });
 
   it('returns owner=false when the canvas_user_id is inactive (graduated/withdrawn)', async () => {
-    await seedStudent(pool, 50_006, 'Withdrawn Student', false);
-    await seedDevice(pool, {
+    const studentId = await seedStudent(pool, 50_006, 'Withdrawn Student', false);
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-INACTIVE-STUDENT-1',
       status: 'active',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId,
+      publicUid: 'MARBETE-B1-INACTIVE-1',
     });
 
     const result = await repo.findActiveOwnerBySerialAndCanvasId(
@@ -197,10 +235,15 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
   });
 
   it('returns owner=false when the canvas_user_id does not exist in students_cache', async () => {
-    await seedStudent(pool, 50_007, 'Real Owner', true);
-    await seedDevice(pool, {
+    const studentId = await seedStudent(pool, 50_007, 'Real Owner', true);
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-MISSING-USER-1',
       status: 'active',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId,
+      publicUid: 'MARBETE-B1-MISSING-USER-1',
     });
 
     const result = await repo.findActiveOwnerBySerialAndCanvasId(
@@ -220,9 +263,14 @@ describe('PgDispositivoRepo.findActiveOwnerBySerialAndCanvasId (integration, rea
 
   it('returns the same studentId on a second call (idempotent / read-only)', async () => {
     const studentId = await seedStudent(pool, 50_009, 'Repeatable', true);
-    await seedDevice(pool, {
+    const deviceId = await seedDevice(pool, {
       serial: 'SN-B1-IDEMPOTENT-1',
       status: 'active',
+    });
+    await seedAssignment(pool, {
+      deviceId,
+      studentId,
+      publicUid: 'MARBETE-B1-IDEMPOTENT-1',
     });
     const a = await repo.findActiveOwnerBySerialAndCanvasId('SN-B1-IDEMPOTENT-1', 50_009);
     const b = await repo.findActiveOwnerBySerialAndCanvasId('SN-B1-IDEMPOTENT-1', 50_009);

@@ -184,6 +184,17 @@ async function seedDevice(
   return id;
 }
 
+async function seedAssignment(
+  pool: Pool,
+  args: { deviceId: number; marbeteId: number; studentId: number },
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO device_assignments (dispositivo_id, marbete_id, student_id, entregado_por, estado)
+     VALUES ($1, $2, $3, 'tester', 'entregado')`,
+    [args.deviceId, args.marbeteId, args.studentId],
+  );
+}
+
 function cookieFromSetCookie(
   setCookie: string | string[] | undefined,
   name: string,
@@ -292,18 +303,28 @@ describe('M5 / Mobile contract for POST /api/v1/mfa/authenticate', () => {
 
     studentAId = await seedStudent(pool, CANVAS_A, 'Mobile Student A', true, 'MOBILAA');
     studentBId = await seedStudent(pool, CANVAS_B, 'Mobile Student B', true, 'MOBILBB');
-    await seedMarbete(pool, {
+    const marbeteA = await seedMarbete(pool, {
       code: CODE_A,
       publicUid: 'm-MOBILE-A',
       assignedStudentId: studentAId,
     });
-    await seedMarbete(pool, {
+    const marbeteB = await seedMarbete(pool, {
       code: CODE_B,
       publicUid: 'm-MOBILE-B',
       assignedStudentId: studentBId,
     });
-    await seedDevice(pool, { serial: SERIAL_A });
-    await seedDevice(pool, { serial: SERIAL_B });
+    const deviceA = await seedDevice(pool, { serial: SERIAL_A });
+    const deviceB = await seedDevice(pool, { serial: SERIAL_B });
+    await seedAssignment(pool, {
+      deviceId: deviceA,
+      marbeteId: marbeteA,
+      studentId: studentAId,
+    });
+    await seedAssignment(pool, {
+      deviceId: deviceB,
+      marbeteId: marbeteB,
+      studentId: studentBId,
+    });
   });
 
   // -----------------------------------------------------------------
