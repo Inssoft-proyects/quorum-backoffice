@@ -31,7 +31,7 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 | POST   | `/api/v1/marbetes/bulk`                | Admin + OTP | Bulk create marbetes.             |
 | POST   | `/api/v1/marbetes/bulk-csv`            | Admin + OTP | Import CSV marbetes.              |
 | POST   | `/api/v1/marbetes/bulk-xlsx`           | Admin + OTP | Import XLSX marbetes.             |
-| PATCH  | `/api/v1/marbetes/{id}`                | Admin + OTP | Update marbete.                   |
+| PATCH  | `/api/v1/marbetes/{id}`                | Admin + OTP | Update marbete; reassigning the student (or unassigning) releases the current delivery and revokes the previously bound device. |
 | DELETE | `/api/v1/marbetes/{id}`                | Admin + OTP | Revoke/delete marbete.            |
 | POST   | `/api/v1/marbetes/{id}/reveal`         | Admin + OTP | Reveal the full marbete code (audited). |
 | GET    | `/api/v1/dispositivos`                 | Session     | List devices.                     |
@@ -70,14 +70,14 @@ Routes below are grouped by area and verified in `apps/api/src/routes/`. `Sessio
 
 | Method | Path                                                | Auth                                   | Purpose                                      |
 | ------ | --------------------------------------------------- | -------------------------------------- | -------------------------------------------- |
-| POST   | `/api/v1/mfa/authenticate`                          | Student factors (marbete, device, OTP) | Authenticate student.                        |
+| POST   | `/api/v1/mfa/authenticate`                          | Student factors (marbete, device, OTP) | Authenticate student; requires the current device-marbete assignment. |
 | GET    | `/api/v1/mfa/session`                               | MFA session cookie                     | Read student session.                        |
 | POST   | `/api/v1/mfa/redirect-token`                        | MFA session cookie                     | Issue one-use Canvas redirect token.         |
 | POST   | `/api/v1/mfa/consume`                               | HMAC service auth                      | Consume redirect token.                      |
-| POST   | `/api/v1/mfa/get-subject`                           | HMAC service auth                      | Resolve student identity for trusted caller. |
+| POST   | `/api/v1/mfa/get-subject`                           | HMAC service auth                      | Resolve student identity for trusted caller; requires the current device-marbete assignment. |
 | POST   | `/api/v1/mfa/device-requests`                       | Student marbete proof                  | Request device authorization.                |
 | GET    | `/api/v1/mfa/device-requests`                       | Auditor session                        | List device requests.                        |
 | GET    | `/api/v1/mfa/device-requests/{request_id}`          | Request ID + serial number             | Poll request status.                         |
-| POST   | `/api/v1/mfa/device-requests/{request_id}/approve`  | Admin capability + OTP                 | Approve a device request; supersedes a current delivery of the same marbete. |
+| POST   | `/api/v1/mfa/device-requests/{request_id}/approve`  | Admin capability + OTP                 | Approve a device request; supersedes a current delivery of the same marbete and revokes the previously bound device. |
 | POST   | `/api/v1/mfa/device-requests/{request_id}/reject`   | Admin capability + OTP                 | Reject a device request.                     |
-| POST   | `/api/v1/access-decisions`                          | HMAC service auth                      | Return machine access policy decision.       |
+| POST   | `/api/v1/access-decisions`                          | HMAC service auth                      | Return machine access policy decision; requires a current device-marbete assignment to the student. |
