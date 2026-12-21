@@ -5,6 +5,16 @@ info:
   description: "Contrato aprobado del flujo de solicitudes de dispositivo: alta del alumno, consulta del estado, cola del
     backoffice y decisión (aprobar/rechazar)."
 components:
+  securitySchemes:
+    pushBearer:
+      type: http
+      scheme: bearer
+      description: Token de servicio `TOKEN_BEARER_PUSH` para `POST /api/v1/push/notices`.
+    mfaCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mfa_sid
+      description: Sesión MFA del estudiante (mismas reglas que `GET /api/v1/mfa/session`).
   schemas:
     ErrorEnvelope:
       type: object
@@ -1056,3 +1066,5 @@ tags:
     description: Autenticación multifactor de estudiantes (M1/M5)
   - name: redirect
     description: Redirección SSO Canvas (M3)
+  - name: push
+    description: "Notificaciones push: registro de instalaciones y avisos inmediatos"

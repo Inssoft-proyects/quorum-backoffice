@@ -129,6 +129,11 @@ type HarnessOptions = {
 
 async function createHarness(options: HarnessOptions = {}) {
   const app = Fastify({ logger: false });
+  // Mirror the swagger plugin's no-op compilers so the Zod documentation
+  // schemas attached to the route do not drive Fastify's AJV pipeline; the
+  // handler keeps validating imperatively with `NoticeBody`.
+  app.setValidatorCompiler((() => async () => true) as never);
+  app.setSerializerCompiler((() => (data: unknown) => JSON.stringify(data)) as never);
   await app.register(cookie);
   const pool = options.pool ?? new FakePool();
   const now = Date.now();

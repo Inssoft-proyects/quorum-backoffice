@@ -17,11 +17,13 @@
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { MFA_SESSION_COOKIE_NAME } from '@quorum-backoffice/shared';
 import { AppError } from '../lib/errors';
 import { FcmClient } from '../lib/fcm-client';
 import { isValidSessionToken } from '../lib/session-token';
+import { ErrorEnvelope } from '../plugins/swagger';
 import { PgPushInstallationsRepo } from '../repositories/pg-push-installations';
 import { PushInstallationsService } from '../services/push-installations-service';
 import { PushNoticeService, type PushNoticeLogger, type PushNoticeTarget } from '../services/push-notice-service';
@@ -71,6 +73,47 @@ const NoticeBody = z
   });
 
 type PushNoticeAuth = { kind: 'bearer' } | { kind: 'session'; sessionId: string };
+
+/**
+ * Documentation schemas for the OpenAPI surface (`/push/` Swagger UI and
+ * `/docs`). Runtime validation stays on `NoticeBody` (which also carries the
+ * `data` key rules); these mirror the same field bounds for the generated spec.
+ */
+const NoticeRequestSchema = z
+  .object({
+    title: z.string().min(1).max(200).describe('Título de la notificación (1–200 caracteres).'),
+    body: z.string().min(1).max(500).describe('Texto de la notificación (1–500 caracteres).'),
+    data: z
+      .record(z.string(), z.string())
+      .optional()
+      .describe(
+        'Datos extra string→string (máximo 10 entradas; claves ^[a-z0-9_]{1,40}$; schema, type y valid_until están reservadas).',
+      ),
+    installation_id: z
+      .string()
+      .regex(InstallationId)
+      .optional()
+      .describe(
+        'Solo bearer: destinatario por instalación registrada (32 caracteres Base64 URL-safe).',
+      ),
+    fcm_token: z
+      .string()
+      .min(1)
+      .max(4096)
+      .optional()
+      .describe('Solo bearer: destinatario por token FCM directo (usuarios no firmados).'),
+  })
+  .strict();
+
+const NoticeAcceptedSchema = z
+  .object({
+    status: z.enum(['sent', 'partial']),
+    recipients: z.number().int(),
+    sent: z.number().int(),
+    failed: z.number().int(),
+    invalidated: z.number().int(),
+  })
+  .describe('Aviso despachado; status partial cuando algún destinatario falló.');
 
 export interface PushNoticeRouteDeps {
   fcm?: Pick<FcmClient, 'send'>;
@@ -133,62 +176,90 @@ export async function registerPushNoticeRoutes(
     return { kind: 'session', sessionId: sessionToken };
   };
 
-  app.post('/api/v1/push/notices', async (req, reply) => {
-    const auth = await resolveAuth(req);
+  const zApp = app.withTypeProvider<ZodTypeProvider>();
+  zApp.post(
+    '/api/v1/push/notices',
+    {
+      schema: {
+        tags: ['push'],
+        summary: 'Envía un aviso push inmediato',
+        description:
+          'Despacha una notificación push (FCM) inmediata. Acepta dos credenciales alternativas: ' +
+          'Authorization: Bearer <TOKEN_BEARER_PUSH> (caller de servicio; el body indica exactamente ' +
+          'installation_id o fcm_token, cubriendo usuarios firmados y no firmados) o la cookie de ' +
+          'sesión MFA __Host-mfa_sid (usuario firmado; el destinatario son sus instalaciones activas ' +
+          'y no se admiten installation_id ni fcm_token en el body). Si hay cabecera Authorization ' +
+          'solo aplica el bearer. No registra token, cookie ni FCM token en logs.',
+        security: [{ pushBearer: [] }, { mfaCookie: [] }],
+        body: NoticeRequestSchema,
+        response: {
+          200: NoticeAcceptedSchema,
+          400: ErrorEnvelope,
+          401: ErrorEnvelope,
+          403: ErrorEnvelope,
+          404: ErrorEnvelope,
+          502: ErrorEnvelope,
+          503: ErrorEnvelope,
+        },
+      },
+    },
+    async (req, reply) => {
+      const auth = await resolveAuth(req);
 
-    const parsed = NoticeBody.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      throw validationError(
-        parsed.error.issues.map((issue) => ({
-          field: issue.path.join('.'),
-          error: issue.code,
-          message: issue.message,
-        })),
-      );
-    }
-
-    const { title, body, data, installation_id: installationId, fcm_token: fcmToken } = parsed.data;
-    let target: PushNoticeTarget;
-    if (auth.kind === 'bearer') {
-      if ((installationId === undefined) === (fcmToken === undefined)) {
-        throw validationError([
-          {
-            field: 'installation_id',
-            error: 'custom',
-            message: 'Indica installation_id o fcm_token, pero no ambos.',
-          },
-        ]);
+      const parsed = NoticeBody.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw validationError(
+          parsed.error.issues.map((issue) => ({
+            field: issue.path.join('.'),
+            error: issue.code,
+            message: issue.message,
+          })),
+        );
       }
-      target =
-        installationId !== undefined
-          ? { kind: 'installation', installationId }
-          : { kind: 'token', token: fcmToken! };
-    } else {
-      if (installationId !== undefined || fcmToken !== undefined) {
-        throw validationError([
-          {
-            field: 'installation_id',
-            error: 'custom',
-            message: 'La sesión determina el destinatario; no envíes installation_id ni fcm_token.',
-          },
-        ]);
+
+      const { title, body, data, installation_id: installationId, fcm_token: fcmToken } = parsed.data;
+      let target: PushNoticeTarget;
+      if (auth.kind === 'bearer') {
+        if ((installationId === undefined) === (fcmToken === undefined)) {
+          throw validationError([
+            {
+              field: 'installation_id',
+              error: 'custom',
+              message: 'Indica installation_id o fcm_token, pero no ambos.',
+            },
+          ]);
+        }
+        target =
+          installationId !== undefined
+            ? { kind: 'installation', installationId }
+            : { kind: 'token', token: fcmToken! };
+      } else {
+        if (installationId !== undefined || fcmToken !== undefined) {
+          throw validationError([
+            {
+              field: 'installation_id',
+              error: 'custom',
+              message: 'La sesión determina el destinatario; no envíes installation_id ni fcm_token.',
+            },
+          ]);
+        }
+        target = { kind: 'session', sessionId: auth.sessionId };
       }
-      target = { kind: 'session', sessionId: auth.sessionId };
-    }
 
-    const outcome = await service.send({
-      target,
-      title,
-      body,
-      ...(data ? { data } : {}),
-    });
+      const outcome = await service.send({
+        target,
+        title,
+        body,
+        ...(data ? { data } : {}),
+      });
 
-    if (outcome.sent === 0) {
-      throw new AppError('push_send_failed', 'No se pudo enviar el aviso push.', 502, outcome);
-    }
-    return reply.code(200).send({
-      status: outcome.failed === 0 ? 'sent' : 'partial',
-      ...outcome,
-    });
-  });
+      if (outcome.sent === 0) {
+        throw new AppError('push_send_failed', 'No se pudo enviar el aviso push.', 502, outcome);
+      }
+      return reply.code(200).send({
+        status: outcome.failed === 0 ? 'sent' : 'partial',
+        ...outcome,
+      });
+    },
+  );
 }

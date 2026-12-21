@@ -40,9 +40,64 @@ paths:
         '401': { description: Missing, invalid, or expired session }
         '403': { description: Session lacks an active authorized device }
         '503': { description: FCM project/environment configuration absent }
+  /api/v1/push/notices:
+    post:
+      summary: Dispatch an immediate push notice
+      description: >-
+        Sends an immediate FCM notice. Two alternative credentials coexist: the
+        service bearer token (`TOKEN_BEARER_PUSH`, naming exactly one recipient:
+        `installation_id` or a raw `fcm_token`, covering signed and unsigned
+        users) or the MFA session cookie (`__Host-mfa_sid`, targeting the
+        session's active installations and forbidding recipient fields). When an
+        `Authorization` header is present only the bearer path applies. The
+        `data` map is string-only with at most 10 entries and cannot override
+        the reserved keys `schema`, `type` and `valid_until`.
+      security: [{ pushBearer: [] }, { mfaCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, body]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                body: { type: string, minLength: 1, maxLength: 500 }
+                data:
+                  type: object
+                  maxProperties: 10
+                  propertyNames: { pattern: '^[a-z0-9_]{1,40}$' }
+                  additionalProperties: { type: string, minLength: 1, maxLength: 512 }
+                installation_id: { type: string, pattern: '^[A-Za-z0-9_-]{32}$' }
+                fcm_token: { type: string, minLength: 1, maxLength: 4096 }
+      responses:
+        '200':
+          description: Notice dispatched (status is partial when some recipient failed)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, recipients, sent, failed, invalidated]
+                properties:
+                  status: { type: string, enum: [sent, partial] }
+                  recipients: { type: integer }
+                  sent: { type: integer }
+                  failed: { type: integer }
+                  invalidated: { type: integer }
+        '400': { description: Invalid body or recipient combination }
+        '401': { description: Missing, invalid, or expired credentials }
+        '403': { description: Session lacks an active authorized device }
+        '404': { description: Installation not found or inactive }
+        '502': { description: No recipient could be reached (counts under details) }
+        '503': { description: FCM project or credentials not configured }
 components:
   securitySchemes:
     mfaCookie:
       type: apiKey
       in: cookie
       name: __Host-mfa_sid
+    pushBearer:
+      type: http
+      scheme: bearer
+      description: Service token TOKEN_BEARER_PUSH for POST /api/v1/push/notices.

@@ -223,9 +223,31 @@ async function plugin(app: FastifyInstance): Promise<void> {
       // re-generation. The Swagger UI's "Try it out" resolves
       // relative to the page URL.
       servers: [{ url: '/', description: 'Host-relative (resolves to the serving vhost)' }],
+      components: {
+        securitySchemes: {
+          pushBearer: {
+            type: 'http',
+            scheme: 'bearer',
+            description:
+              'Token de servicio `TOKEN_BEARER_PUSH` para `POST /api/v1/push/notices`.',
+          },
+          mfaCookie: {
+            type: 'apiKey',
+            in: 'cookie',
+            name: '__Host-mfa_sid',
+            description:
+              'Sesión MFA del estudiante (mismas reglas que `GET /api/v1/mfa/session`).',
+          },
+        },
+      },
       tags: [
         { name: 'mfa', description: 'Autenticación multifactor de estudiantes (M1/M5)' },
         { name: 'redirect', description: 'Redirección SSO Canvas (M3)' },
+        {
+          name: 'push',
+          description:
+            'Notificaciones push: registro de instalaciones y avisos inmediatos',
+        },
       ],
     },
     // The transform walks each route's `schema` and replaces Zod

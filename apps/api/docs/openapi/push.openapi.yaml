@@ -5,6 +5,16 @@ info:
   description: Registro y baja de instalaciones push (FCM) para una sesión MFA vigente con dispositivo autorizado, y envío
     inmediato de avisos push con bearer token (TOKEN_BEARER_PUSH) o cookie de sesión MFA.
 components:
+  securitySchemes:
+    pushBearer:
+      type: http
+      scheme: bearer
+      description: Token de servicio `TOKEN_BEARER_PUSH` para `POST /api/v1/push/notices`.
+    mfaCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-mfa_sid
+      description: Sesión MFA del estudiante (mismas reglas que `GET /api/v1/mfa/session`).
   schemas:
     ErrorEnvelope:
       type: object
@@ -367,9 +377,118 @@ paths:
           description: Default Response
   /api/v1/push/notices:
     post:
+      summary: Envía un aviso push inmediato
+      tags:
+        - push
+      description: "Despacha una notificación push (FCM) inmediata. Acepta dos credenciales alternativas: Authorization:
+        Bearer <TOKEN_BEARER_PUSH> (caller de servicio; el body indica exactamente installation_id o fcm_token,
+        cubriendo usuarios firmados y no firmados) o la cookie de sesión MFA __Host-mfa_sid (usuario firmado; el
+        destinatario son sus instalaciones activas y no se admiten installation_id ni fcm_token en el body). Si hay
+        cabecera Authorization solo aplica el bearer. No registra token, cookie ni FCM token en logs."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: Título de la notificación (1–200 caracteres).
+                body:
+                  type: string
+                  minLength: 1
+                  maxLength: 500
+                  description: Texto de la notificación (1–500 caracteres).
+                data:
+                  type: object
+                  additionalProperties:
+                    type: string
+                  description: Datos extra string→string (máximo 10 entradas; claves ^[a-z0-9_]{1,40}$; schema, type y valid_until están
+                    reservadas).
+                installation_id:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{32}$
+                  description: "Solo bearer: destinatario por instalación registrada (32 caracteres Base64 URL-safe)."
+                fcm_token:
+                  type: string
+                  minLength: 1
+                  maxLength: 4096
+                  description: "Solo bearer: destinatario por token FCM directo (usuarios no firmados)."
+              required:
+                - title
+                - body
+              additionalProperties: false
+      security:
+        - pushBearer: []
+        - mfaCookie: []
       responses:
         "200":
+          description: Aviso despachado; status partial cuando algún destinatario falló.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum:
+                      - sent
+                      - partial
+                  recipients:
+                    type: integer
+                  sent:
+                    type: integer
+                  failed:
+                    type: integer
+                  invalidated:
+                    type: integer
+                required:
+                  - status
+                  - recipients
+                  - sent
+                  - failed
+                  - invalidated
+                additionalProperties: false
+                description: Aviso despachado; status partial cuando algún destinatario falló.
+        "400":
           description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "502":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
 servers:
   - url: /
     description: Host-relative (resolves to the serving vhost)
@@ -378,3 +497,5 @@ tags:
     description: Autenticación multifactor de estudiantes (M1/M5)
   - name: redirect
     description: Redirección SSO Canvas (M3)
+  - name: push
+    description: "Notificaciones push: registro de instalaciones y avisos inmediatos"
