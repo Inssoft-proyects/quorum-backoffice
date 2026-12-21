@@ -3,6 +3,7 @@
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { formatDate as formatDateTz } from '@/lib/datetime';
 import { ChevronLeft, ChevronRight, Eye, RefreshCw, Search, Undo2 } from 'lucide-react';
 import type {
   ListMatriculasStatus,
@@ -56,15 +57,7 @@ const APP_ALERT_AUTO_DISMISS_MS = 5000;
 /** Date formatter used for `dd/MM/yyyy` cells per canon. */
 function formatShortDate(iso: string | null): string {
   if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleDateString('es-MX', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    });
-  } catch {
-    return '—';
-  }
+  return formatDateTz(iso);
 }
 
 /**

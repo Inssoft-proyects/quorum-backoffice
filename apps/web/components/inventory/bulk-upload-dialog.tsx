@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Upload } from 'lucide-react';
 import type { BulkXlsxCreateResponse } from '@quorum-backoffice/shared';
 import { ApiError, bulkCreateMarbetesXlsx } from '@/lib/api-client';
+import { formatTime } from '@/lib/datetime';
 import {
   Dialog,
   DialogContent,
@@ -290,10 +291,7 @@ export function BulkUploadDialog({
   const grantExpiresAt: string | null = grant.status?.expiresAt ?? null;
   const grantExpiresLabel = useMemo(() => {
     if (!grantExpiresAt) return null;
-    return new Date(grantExpiresAt).toLocaleTimeString('es-MX', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatTime(grantExpiresAt);
   }, [grantExpiresAt]);
   const canSubmit =
     selectedFile !== null && (grantActive || otp.length === 6) && !submitting;

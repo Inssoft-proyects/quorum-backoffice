@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Ban } from 'lucide-react';
 import { ApiError, deleteMarbete } from '@/lib/api-client';
+import { formatTime } from '@/lib/datetime';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -144,12 +145,7 @@ export function RevokeMarbeteDialog({
   }
 
   const expiresAt = grant.status?.expiresAt ?? null;
-  const expiresLabel = expiresAt
-    ? new Date(expiresAt).toLocaleTimeString('es-MX', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : null;
+  const expiresLabel = expiresAt ? formatTime(expiresAt) : null;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

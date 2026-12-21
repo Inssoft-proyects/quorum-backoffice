@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { formatDate, formatTime } from '@/lib/datetime';
 import { OtpInput } from '@/components/ui/otp-input';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -91,10 +92,7 @@ export function UnassignModal({
   const expiresLabel = useMemo(() => {
     const exp = grant.status?.expiresAt;
     if (!exp) return null;
-    return new Date(exp).toLocaleTimeString('es-MX', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatTime(exp);
   }, [grant.status?.expiresAt]);
 
   const valid = reason.length > 0;
@@ -102,15 +100,7 @@ export function UnassignModal({
 
   const assignedAtLabel = useMemo(() => {
     if (!context?.assignedAt) return '—';
-    try {
-      return new Date(context.assignedAt).toLocaleDateString('es-MX', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-      });
-    } catch {
-      return '—';
-    }
+    return formatDate(context.assignedAt);
   }, [context?.assignedAt]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {

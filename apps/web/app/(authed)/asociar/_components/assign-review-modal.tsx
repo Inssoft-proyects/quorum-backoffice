@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { formatTime } from '@/lib/datetime';
 import { OtpInput } from '@/components/ui/otp-input';
 import {
   Dialog,
@@ -172,10 +173,7 @@ export function AssignReviewModal({
   const expiresLabel = useMemo(() => {
     const exp = grant.status?.expiresAt;
     if (!exp) return null;
-    return new Date(exp).toLocaleTimeString('es-MX', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatTime(exp);
   }, [grant.status?.expiresAt]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {

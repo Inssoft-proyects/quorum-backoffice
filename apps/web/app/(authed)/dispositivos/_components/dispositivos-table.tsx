@@ -4,6 +4,7 @@ import * as React from 'react';
 import type { DispositivoDetailResponse, UserRole } from '@quorum-backoffice/shared';
 import { hasAtLeastRole } from '@quorum-backoffice/shared';
 import { Ban, Pencil, RotateCcw } from 'lucide-react';
+import { formatShortDate as formatDateCell } from '@/lib/datetime';
 import { IdBadge, SortHeader, StatusChip, type SortState } from '@/components/inventory';
 
 interface Props {
@@ -26,14 +27,7 @@ function statusChip(status: DispositivoDetailResponse['status']) {
 
 function formatDate(iso: string): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  // Maquet uses the es-MX short month + 4-digit year pattern.
-  return d.toLocaleDateString('es-MX', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  return formatDateCell(iso);
 }
 
 /**

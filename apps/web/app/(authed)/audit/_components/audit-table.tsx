@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { AuditEntry } from '@quorum-backoffice/shared';
+import { formatDateTimeShort } from '@/lib/datetime';
 import { IdBadge, SortHeader, StatusChip, type SortState } from '@/components/inventory';
 
 interface Props {
@@ -43,14 +44,7 @@ function actionToVariant(
 }
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('es', {
-      dateStyle: 'short',
-      timeStyle: 'medium',
-    });
-  } catch {
-    return iso;
-  }
+  return formatDateTimeShort(iso);
 }
 
 /**

@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { PlusCircle } from 'lucide-react';
 import { ApiError, createMarbete } from '@/lib/api-client';
+import { formatTime } from '@/lib/datetime';
 import {
   Dialog,
   DialogContent,
@@ -121,12 +122,7 @@ export function AddMarbeteDialog({ open, onOpenChange, onSaved }: AddMarbeteDial
   }
 
   const expiresAt = grant.status?.expiresAt ?? null;
-  const expiresLabel = expiresAt
-    ? new Date(expiresAt).toLocaleTimeString('es-MX', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : null;
+  const expiresLabel = expiresAt ? formatTime(expiresAt) : null;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

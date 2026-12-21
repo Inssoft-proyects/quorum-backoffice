@@ -8,6 +8,7 @@ import type {
   UserRole,
 } from '@quorum-backoffice/shared';
 import { REJECT_REASON_TEXT, hasCapability } from '@quorum-backoffice/shared';
+import { formatDateTime } from '@/lib/datetime';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { DeviceRequestDecisionDialog } from './device-request-decision-dialog';
@@ -124,14 +125,14 @@ export function DeviceRequestsPageClient({
                       ) : null}
                       {item.decided_at ? (
                         <div className="text-sm text-text-muted">
-                          {new Date(item.decided_at).toLocaleString('es')} ·{' '}
+                          {formatDateTime(item.decided_at)} ·{' '}
                           {item.decided_by ?? '—'}
                         </div>
                       ) : null}
                     </td>
-                    <td>{new Date(item.requested_at).toLocaleString('es')}</td>
+                    <td>{formatDateTime(item.requested_at)}</td>
                     <td>
-                      {item.expires_at ? new Date(item.expires_at).toLocaleString('es') : '—'}
+                      {item.expires_at ? formatDateTime(item.expires_at) : '—'}
                     </td>
                     <td>
                       {item.status === 'pending' && canDecide ? (
