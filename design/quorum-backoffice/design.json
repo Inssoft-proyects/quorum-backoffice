@@ -1,0 +1,12 @@
+{
+  "title": "InecConecta backoffice — pantallas actuales",
+  "brief": "Artboards base de las pantallas actuales del backoffice InecConecta (login, dashboard, marbetes, dispositivos, audit) para revisar en el canvas y pedir ajustes.",
+  "feature": "odd/tasks/design-baseline-artboards.md",
+  "artboards": [
+    { "file": "01-login.html", "title": "Login", "tradeoff": "Réplica fiel de la pantalla actual; sirve de base para pedir ajustes, no propone cambios.", "width": 1440, "height": 900 },
+    { "file": "02-dashboard.html", "title": "Dashboard", "tradeoff": "Resumen actual de cuatro métricas, sin tabla ni actividad reciente.", "width": 1440, "height": 900 },
+    { "file": "03-marbetes.html", "title": "Marbetes", "tradeoff": "Inventario denso con métricas, búsqueda, tabla y acciones actuales.", "width": 1440, "height": 900 },
+    { "file": "04-dispositivos.html", "title": "Dispositivos", "tradeoff": "Inventario actual con pestañas, filtros, métricas y acciones de administración.", "width": 1440, "height": 900 },
+    { "file": "05-audit.html", "title": "Auditoría", "tradeoff": "Registro actual con filtros estructurados, métricas y tabla de trazabilidad.", "width": 1440, "height": 900 }
+  ]
+}

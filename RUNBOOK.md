@@ -486,6 +486,43 @@ that is the existing behaviour of the MFA and Cursos surfaces too, not a regress
 >
 > **Historical verification note:** the legacy alias did not resolve from the development host when this earlier table was checked. Current live verification confirms `backoffice.inecuni.com` answers 302 without redirecting to a legacy host.
 
+### Gentle Design canvas at `/design`
+
+`https://backoffice.inecuni.com/design/` proxies to the gentle-design canvas that Pi serves on a
+random loopback port with a random per-session token in its URL path. Because both the port and the
+token change on every Pi restart, the nginx blocks are generated:
+
+```bash
+scripts/design-nginx-link.sh http://127.0.0.1:<port>/<token>/d/<slug>/
+```
+
+The script refuses to run unless that canvas answers, writes
+`/etc/nginx/snippets/loc-gentle-design.conf` (the `/design` locations) and
+`/etc/nginx/snippets/gentle-design-maps.conf` (CSP rewrite plus foreign-origin and cross-site
+guards, included from `nginx.conf`), ensures the snippet is included by
+`/etc/nginx/snippets/loc-backoffice.conf`, then runs `nginx -t` and reloads.
+
+Notes that matter when editing it:
+
+- The canvas rejects any `Host` other than `127.0.0.1:<port>` (421) and checks `Origin` on writes
+  (403); the proxy relays both as the canvas's own loopback origin, so the guards in the map file are
+  what stop a third-party page from writing through the public path: reads allow the opaque origin
+  (`null`) that sandboxed artboards send for their own files and the injected `inspector.js`, while
+  writes need `Origin: https://backoffice.inecuni.com` and are refused when `Sec-Fetch-Site` is
+  `cross-site` (sandboxed artboards are cross-site to every origin, so that signal only damns a write).
+- The canvas CSP is rewritten per response, and only for responses that already carried one: an
+  artboard keeps `sandbox allow-scripts` with the explicit public host in `default-src` and
+  `frame-ancestors` (a sandboxed document has an opaque origin where `'self'` matches nothing, so
+  without that host the injected `inspector.js` never runs and the canvas can only select the whole
+  page), the canvas page keeps its own policy, and the JS/CSS assets keep none — stamping a CSP on
+  them makes Chromium block the inspector with `ERR_BLOCKED_BY_ORB`. The IPv6 loopback sources the
+  canvas lists are dropped because CSP has no IPv6 host sources.
+- `sub_filter` rewrites the token prefix to `/design/`; it needs an uncompressed response, so the
+  location clears `Accept-Encoding`, and SSE (`/design/events`) needs `proxy_buffering off`.
+- The canvas is reachable by anyone who knows the URL, including its comment endpoints, which
+  deliver messages into the Pi session. Stop the canvas with the `gentle_design` tool (`stop`) to
+  take `/design` down.
+
 ### Device assignment (admin + OTP)
 
 > **Retired (fase 2 / dispositivos-assignment-retirement, 2026-10-16).**

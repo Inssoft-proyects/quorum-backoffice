@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InecConecta — Sistema de diseño</title>
+<style>
+  :root {
+    --color-primary-500: #ab8620;
+    --color-primary-600: #8f6e18;
+    --color-primary-700: #6f5510;
+    --color-secondary-500: #358456;
+    --color-secondary-600: #133217;
+    --color-text-primary: #292929;
+    --color-text-muted: #595959;
+    --color-text-muted-bold: #5f5f5f;
+    --color-text-muted-strong: #555555;
+    --color-ink: #212121;
+    --color-feedback-success: #03bb35;
+    --color-success-bg: #e9f8ee;
+    --color-success-text: #176d35;
+    --color-assigned-border: #27566f59;
+    --color-assigned-text: #27566f;
+    --color-assigned-tint: rgb(39 86 111 / 5%);
+    --color-alert-error-bg: #ffe5e9;
+    --color-alert-error-text: #ac000e;
+    --color-alert-warning-bg: #fff5e6;
+    --color-alert-warning-text: #723d19;
+    --color-focus: #005fcc;
+    --color-focus-ring: #005fcc;
+    --color-focus-halo: rgb(0 95 204 / 18%);
+    --color-page: #f6f7f6;
+    --color-surface-subtle: #f1f4f1;
+    --color-background: #ffffff;
+    --color-card: #ffffff;
+    --color-muted: #f5f5f5;
+    --color-table-hover: #fafcfa;
+    --color-border: #d9dfd9;
+    --color-border-strong: #aeb9ae;
+    --color-input: #767676;
+    --color-control-border: #767676;
+    --color-disabled-bg: #e8e8e8;
+    --color-disabled-text: #666666;
+    --color-illustration-fill-soft: #e4ebe8;
+    --color-illustration-fill-mid: #c8cfcb;
+    --color-illustration-stroke: #7c8580;
+
+    --font-family-base: 'Montserrat', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-size-xs: 0.75rem;
+    --font-size-sm: 0.875rem;
+    --font-size-base: 1rem;
+    --font-size-lg: 1.125rem;
+    --font-size-xl: 1.5rem;
+    --font-size-2xl: 2rem;
+
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.25rem;
+    --space-6: 1.5rem;
+    --space-8: 2rem;
+    --space-10: 2.5rem;
+
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    --shadow-surface: 0 0.0625rem 0.125rem rgb(41 41 41 / 8%), 0 0.25rem 1rem rgb(41 41 41 / 6%);
+  }
+
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0;
+    background: var(--color-page);
+    color: var(--color-text-primary);
+    font-family: var(--font-family-base);
+    font-size: var(--font-size-base);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { width: min(100%, 90rem); margin-inline: auto; padding: var(--space-6); }
+  header.board-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-6); }
+  header.board-head h1 { margin: 0; font-size: var(--font-size-2xl); font-weight: 700; letter-spacing: -0.01em; }
+  header.board-head p { margin: 0; color: var(--color-text-muted); font-size: var(--font-size-sm); }
+  section { background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: var(--space-5); margin-bottom: var(--space-5); box-shadow: var(--shadow-surface); }
+  section > h2 { margin: 0 0 var(--space-4); font-size: var(--font-size-lg); font-weight: 600; }
+  section > h3 { margin: var(--space-5) 0 var(--space-3); font-size: var(--font-size-sm); font-weight: 600; color: var(--color-text-muted-bold); text-transform: uppercase; letter-spacing: 0.04em; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--space-3); }
+  .swatch { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: var(--color-background); }
+  .swatch .chip-color { height: 56px; border-bottom: 1px solid var(--color-border); }
+  .swatch .meta { padding: var(--space-2) var(--space-3); font-size: var(--font-size-xs); color: var(--color-text-muted); }
+  .swatch .meta strong { display: block; color: var(--color-text-primary); font-size: var(--font-size-xs); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .type-row { display: flex; align-items: baseline; gap: var(--space-4); padding: var(--space-2) 0; border-bottom: 1px dashed var(--color-border); }
+  .type-row:last-child { border-bottom: 0; }
+  .type-row code { width: 150px; flex: none; font-size: var(--font-size-xs); color: var(--color-text-muted); }
+  .space-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-1) 0; font-size: var(--font-size-sm); }
+  .space-row .bar { background: var(--color-secondary-500); height: 12px; border-radius: var(--radius-sm); }
+  .space-row code { width: 90px; color: var(--color-text-muted); font-size: var(--font-size-xs); }
+  .radius-row { display: flex; gap: var(--space-5); flex-wrap: wrap; }
+  .radius-box { width: 120px; height: 72px; background: var(--color-surface-subtle); border: 1px solid var(--color-border-strong); display: grid; place-items: center; font-size: var(--font-size-xs); color: var(--color-text-muted); }
+  .shadow-demo { display: flex; gap: var(--space-5); flex-wrap: wrap; }
+  .shadow-card { width: 220px; padding: var(--space-4); border-radius: var(--radius-md); background: var(--color-card); box-shadow: var(--shadow-surface); font-size: var(--font-size-sm); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; }
+  .btn { font: inherit; font-weight: 600; border-radius: var(--radius-md); border: 1px solid transparent; padding: var(--space-2) var(--space-4); cursor: pointer; line-height: 1.25; }
+  .btn--primary { background: var(--color-primary-500); color: var(--color-primary-700); }
+  .btn--primary:hover { background: var(--color-primary-600); }
+  .btn--secondary { background: var(--color-background); color: var(--color-secondary-500); border-color: var(--color-secondary-500); }
+  .btn--secondary:hover { background: var(--color-surface-subtle); }
+  .btn--danger-quiet { background: transparent; color: var(--color-alert-error-text); border-color: var(--color-alert-error-bg); }
+  .btn--sm { padding: var(--space-1) var(--space-3); font-size: var(--font-size-xs); }
+  .btn[disabled] { background: var(--color-disabled-bg); color: var(--color-disabled-text); border-color: var(--color-border); cursor: not-allowed; }
+  .chip { display: inline-flex; align-items: center; gap: var(--space-1); border-radius: 999px; border: 1px solid transparent; padding: 0.125rem var(--space-2); font-size: var(--font-size-xs); font-weight: 600; }
+  .chip--available { background: var(--color-success-bg); color: var(--color-success-text); }
+  .chip--assigned { background: var(--color-assigned-tint); color: var(--color-assigned-text); border-color: var(--color-assigned-border); }
+  .chip--warning { background: var(--color-alert-warning-bg); color: var(--color-alert-warning-text); }
+  .chip--danger { background: var(--color-alert-error-bg); color: var(--color-alert-error-text); }
+  .metric-card { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-4); background: var(--color-card); min-width: 220px; }
+  .metric-card .label { font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: 0.04em; color: var(--color-text-muted); }
+  .metric-card .value { font-size: var(--font-size-2xl); font-weight: 700; margin-top: var(--space-1); }
+  .metric-card .hint { font-size: var(--font-size-sm); color: var(--color-text-muted); margin-top: var(--space-1); }
+  .app-alert { border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); font-size: var(--font-size-sm); border: 1px solid; }
+  .app-alert--success { background: var(--color-success-bg); color: var(--color-success-text); border-color: var(--color-success-bg); }
+  .app-alert--error { background: var(--color-alert-error-bg); color: var(--color-alert-error-text); border-color: var(--color-alert-error-bg); }
+  .app-alert--warning { background: var(--color-alert-warning-bg); color: var(--color-alert-warning-text); border-color: var(--color-alert-warning-bg); }
+  .form-field { display: grid; gap: var(--space-2); max-width: 320px; }
+  .form-field label { font-size: var(--font-size-sm); font-weight: 600; }
+  .form-field input { font: inherit; border: 1px solid var(--color-input); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); background: var(--color-background); color: var(--color-text-primary); }
+  .form-field input[aria-invalid="true"] { border-color: var(--color-alert-error-text); }
+  .form-field .error { font-size: var(--font-size-xs); color: var(--color-alert-error-text); }
+  .id-badge { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--font-size-sm); background: var(--color-surface-subtle); border: 1px solid var(--color-border); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); }
+  .table-shell { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--font-size-sm); }
+  thead th { background: var(--color-surface-subtle); text-align: left; padding: var(--space-3); font-weight: 600; color: var(--color-text-muted-bold); border-bottom: 1px solid var(--color-border); }
+  tbody td { padding: var(--space-3); border-bottom: 1px solid var(--color-border); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: var(--color-table-hover); }
+  .focus-demo { display: flex; gap: var(--space-4); align-items: center; font-size: var(--font-size-sm); }
+  .focus-demo .target { border: 1px solid var(--color-input); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); outline: 3px solid var(--color-focus); outline-offset: 0.125rem; }
+  @media (prefers-reduced-motion: reduce) { * { transition-duration: 0.01ms !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="board-head">
+    <h1>InecConecta — Sistema de diseño</h1>
+    <p>Tokens y componentes desde <code>apps/web/app/globals.css</code> y la maqueta InecConecta</p>
+  </header>
+
+  <section aria-labelledby="c-brand">
+    <h2 id="c-brand">Color — marca y acento</h2>
+    <div class="swatches">
+      <div class="swatch"><div class="chip-color" style="background:#ab8620"></div><div class="meta"><strong>--color-primary-500</strong>#ab8620 · marca / primaria</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#8f6e18"></div><div class="meta"><strong>--color-primary-600</strong>#8f6e18 · hover primaria</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#6f5510"></div><div class="meta"><strong>--color-primary-700</strong>#6f5510 · texto de botón</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#358456"></div><div class="meta"><strong>--color-secondary-500</strong>#358456 · acento</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#133217"></div><div class="meta"><strong>--color-secondary-600</strong>#133217 · selección</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-text">
+    <h2 id="c-text">Color — texto, superficies y bordes</h2>
+    <div class="swatches">
+      <div class="swatch"><div class="chip-color" style="background:#292929"></div><div class="meta"><strong>--color-text-primary</strong>#292929</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#595959"></div><div class="meta"><strong>--color-text-muted</strong>#595959</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#5f5f5f"></div><div class="meta"><strong>--color-text-muted-bold</strong>#5f5f5f</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#212121"></div><div class="meta"><strong>--color-ink</strong>#212121</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#f6f7f6"></div><div class="meta"><strong>--color-page</strong>#f6f7f6</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#f1f4f1"></div><div class="meta"><strong>--color-surface-subtle</strong>#f1f4f1</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#ffffff"></div><div class="meta"><strong>--color-card</strong>#ffffff</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#d9dfd9"></div><div class="meta"><strong>--color-border</strong>#d9dfd9</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#aeb9ae"></div><div class="meta"><strong>--color-border-strong</strong>#aeb9ae</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#767676"></div><div class="meta"><strong>--color-input</strong>#767676</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#e8e8e8"></div><div class="meta"><strong>--color-disabled-bg</strong>#e8e8e8</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#005fcc"></div><div class="meta"><strong>--color-focus</strong>#005fcc</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-status">
+    <h2 id="c-status">Color — estado y feedback</h2>
+    <div class="swatches">
+      <div class="swatch"><div class="chip-color" style="background:#03bb35"></div><div class="meta"><strong>--color-feedback-success</strong>#03bb35</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#e9f8ee"></div><div class="meta"><strong>--color-success-bg</strong>#e9f8ee</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#176d35"></div><div class="meta"><strong>--color-success-text</strong>#176d35</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#27566f"></div><div class="meta"><strong>--color-assigned-text</strong>#27566f</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#ffe5e9"></div><div class="meta"><strong>--color-alert-error-bg</strong>#ffe5e9</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#ac000e"></div><div class="meta"><strong>--color-alert-error-text</strong>#ac000e</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#fff5e6"></div><div class="meta"><strong>--color-alert-warning-bg</strong>#fff5e6</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#723d19"></div><div class="meta"><strong>--color-alert-warning-text</strong>#723d19</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-dark">
+    <h2 id="c-dark">Color — tema oscuro (html[data-theme='dark'])</h2>
+    <div class="swatches">
+      <div class="swatch"><div class="chip-color" style="background:#1a1a1a"></div><div class="meta"><strong>--color-background</strong>#1a1a1a</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#262626"></div><div class="meta"><strong>--color-card</strong>#262626</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#2d2d2d"></div><div class="meta"><strong>--color-muted</strong>#2d2d2d</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#404040"></div><div class="meta"><strong>--color-border</strong>#404040</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#a3a3a3"></div><div class="meta"><strong>--color-muted-foreground</strong>#a3a3a3</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#f5f5f5"></div><div class="meta"><strong>--color-foreground</strong>#f5f5f5</div></div>
+      <div class="swatch"><div class="chip-color" style="background:#78b7ff"></div><div class="meta"><strong>--color-focus-ring</strong>#78b7ff</div></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-type">
+    <h2 id="c-type">Tipografía — Montserrat + fallbacks del sistema</h2>
+    <div class="type-row"><code>--font-size-2xl · 2rem</code><span style="font-size:2rem;font-weight:700">Título de sección</span></div>
+    <div class="type-row"><code>--font-size-xl · 1.5rem</code><span style="font-size:1.5rem;font-weight:600">Encabezado de página</span></div>
+    <div class="type-row"><code>--font-size-lg · 1.125rem</code><span style="font-size:1.125rem;font-weight:600">Título de tarjeta</span></div>
+    <div class="type-row"><code>--font-size-base · 1rem</code><span style="font-size:1rem">Cuerpo principal del backoffice</span></div>
+    <div class="type-row"><code>--font-size-sm · 0.875rem</code><span style="font-size:0.875rem">Metadatos y celdas de tabla</span></div>
+    <div class="type-row"><code>--font-size-xs · 0.75rem</code><span style="font-size:0.75rem">Etiquetas y chips</span></div>
+  </section>
+
+  <section aria-labelledby="c-space">
+    <h2 id="c-space">Espaciado, radios y sombras</h2>
+    <h3>Spacing</h3>
+    <div class="space-row"><code>--space-1</code><div class="bar" style="width:0.25rem"></div>0.25rem</div>
+    <div class="space-row"><code>--space-2</code><div class="bar" style="width:0.5rem"></div>0.5rem</div>
+    <div class="space-row"><code>--space-3</code><div class="bar" style="width:0.75rem"></div>0.75rem</div>
+    <div class="space-row"><code>--space-4</code><div class="bar" style="width:1rem"></div>1rem</div>
+    <div class="space-row"><code>--space-5</code><div class="bar" style="width:1.25rem"></div>1.25rem</div>
+    <div class="space-row"><code>--space-6</code><div class="bar" style="width:1.5rem"></div>1.5rem</div>
+    <div class="space-row"><code>--space-8</code><div class="bar" style="width:2rem"></div>2rem</div>
+    <div class="space-row"><code>--space-10</code><div class="bar" style="width:2.5rem"></div>2.5rem</div>
+    <h3>Radius</h3>
+    <div class="radius-row">
+      <div class="radius-box" style="border-radius:4px">--radius-sm · 4px</div>
+      <div class="radius-box" style="border-radius:8px">--radius-md · 8px</div>
+      <div class="radius-box" style="border-radius:12px">--radius-lg · 12px</div>
+    </div>
+    <h3>Sombra</h3>
+    <div class="shadow-demo">
+      <div class="shadow-card"><strong>--shadow-surface</strong><br>0 1px 2px rgb(41 41 41 / 8%), 0 4px 16px rgb(41 41 41 / 6%)</div>
+    </div>
+  </section>
+
+  <section aria-labelledby="c-components">
+    <h2 id="c-components">Componentes base</h2>
+    <h3>Botones (.btn)</h3>
+    <div class="row">
+      <button class="btn btn--primary" type="button">Guardar cambios</button>
+      <button class="btn btn--secondary" type="button">Cancelar</button>
+      <button class="btn btn--danger-quiet" type="button">Revocar</button>
+      <button class="btn btn--primary btn--sm" type="button">Asignar</button>
+      <button class="btn btn--primary" type="button" disabled>Guardar cambios</button>
+    </div>
+
+    <h3>Chips y estados (.chip)</h3>
+    <div class="row">
+      <span class="chip chip--available">Disponible</span>
+      <span class="chip chip--assigned">Asignado</span>
+      <span class="chip chip--warning">Pendiente</span>
+      <span class="chip chip--danger">Revocado</span>
+      <span class="id-badge">MAR-00123</span>
+    </div>
+
+    <h3>Metric card (.metric-card)</h3>
+    <div class="row" style="align-items:stretch">
+      <article class="metric-card">
+        <div class="label">Marbetes disponibles</div>
+        <div class="value">1,248</div>
+        <div class="hint">de 1,500 emitidos</div>
+      </article>
+      <article class="metric-card">
+        <div class="label">Asignados</div>
+        <div class="value">252</div>
+        <div class="hint">última asignación hace 4 min</div>
+      </article>
+    </div>
+
+    <h3>Alertas (.app-alert)</h3>
+    <div class="row" style="flex-direction:column;align-items:stretch">
+      <div class="app-alert app-alert--success" role="status">Marbete asignado correctamente al dispositivo.</div>
+      <div class="app-alert app-alert--warning" role="status">La carga masiva tiene 3 filas con observaciones.</div>
+      <div class="app-alert app-alert--error" role="alert">No se pudo revocar el marbete: ya está asignado.</div>
+    </div>
+
+    <h3>Formulario (.form-field)</h3>
+    <div class="row" style="align-items:flex-start">
+      <div class="form-field">
+        <label for="d-curp">CURP</label>
+        <input id="d-curp" value="AALM850101HDFRRN09">
+      </div>
+      <div class="form-field">
+        <label for="d-marbete">Marbete</label>
+        <input id="d-marbete" value="MAR-00123" aria-invalid="true" aria-describedby="d-marbete-err">
+        <span class="error" id="d-marbete-err">El marbete ya está asignado a otro dispositivo.</span>
+      </div>
+    </div>
+
+    <h3>Tabla (.table-shell)</h3>
+    <div class="table-shell">
+      <table>
+        <thead>
+          <tr><th scope="col">Marbete</th><th scope="col">CURP</th><th scope="col">Estado</th><th scope="col">Actualizado</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><span class="id-badge">MAR-00123</span></td><td>AALM850101HDFRRN09</td><td><span class="chip chip--assigned">Asignado</span></td><td>18 dic 2026, 10:42</td></tr>
+          <tr><td><span class="id-badge">MAR-00124</span></td><td>BECJ900212MDFLRS01</td><td><span class="chip chip--available">Disponible</span></td><td>18 dic 2026, 09:15</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Foco visible</h3>
+    <div class="focus-demo">
+      <button class="target" type="button">Elemento con foco</button>
+      <code>outline: 3px solid #005fcc; outline-offset: 2px</code>
+    </div>
+  </section>
+</main>
+</body>
+</html>

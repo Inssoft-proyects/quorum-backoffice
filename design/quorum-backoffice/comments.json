@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "comments": [
+    {
+      "id": "afiqq9z7",
+      "file": "01-login.html",
+      "selector": "body > main > section > form > div:nth-of-type(2) > div",
+      "excerpt": "Código de acceso de 6 caracteres",
+      "comment": "Por favor céntralos",
+      "createdAt": "2026-12-21T19:20:35.999Z",
+      "status": "resolved",
+      "sentAt": "2026-12-21T19:22:53.156Z",
+      "resolvedAt": "2026-12-21T19:23:22.055Z"
+    },
+    {
+      "id": "6zrxlph3",
+      "file": "01-login.html",
+      "selector": "#username",
+      "excerpt": "",
+      "comment": "Asegura que estén alineados todas las línea o eliminar las que no sean correctas. Recordando que la línea dorada indica que el campo fue seleccionado. Anexo evidencia de que muestra múltiples a la vez.",
+      "createdAt": "2026-12-21T19:21:53.696Z",
+      "status": "resolved",
+      "sentAt": "2026-12-21T19:22:53.156Z",
+      "resolvedAt": "2026-12-21T19:23:22.055Z",
+      "screenshot": ".screenshots/6zrxlph3.png"
+    },
+    {
+      "id": "qamoxloo",
+      "file": "01-login.html",
+      "selector": "body > main > section > header > span",
+      "excerpt": "▣",
+      "comment": "Mantén el ícono actual. Gracias",
+      "createdAt": "2026-12-21T19:22:48.266Z",
+      "status": "resolved",
+      "sentAt": "2026-12-21T19:22:53.156Z",
+      "resolvedAt": "2026-12-21T19:23:22.055Z"
+    },
+    {
+      "id": "vfvsfzdo",
+      "file": "01-login.html",
+      "selector": "#username",
+      "excerpt": "",
+      "comment": "Cuando se selecciona se debe colocar el recuadro completo en dorado, no sólo la parte baja. Eso parece hecho por IA. Corrige completamente como lo solicité",
+      "createdAt": "2026-12-21T19:24:49.940Z",
+      "status": "resolved",
+      "sentAt": "2026-12-21T19:25:11.601Z",
+      "resolvedAt": "2026-12-21T19:25:24.460Z"
+    },
+    {
+      "id": "25sg104k",
+      "file": "04-dispositivos.html",
+      "selector": "body > div > main > section:nth-of-type(1)",
+      "excerpt": "Total 100% 12 Inventario Activos 83% 10 En uso Revocados 17% 2 Dados de baja Sin marca 8% 1 Pendiente de inventario",
+      "comment": "Hacer que las 4 tarjetas quepan en un sólo renglón, porque al desplegarlo aparecen 2 en un renglón y 2 en el siguiente. Y ajusta para que las tarjetas estén mejor visualizadas de manera compacta, es decir, por ejemeplo, colocar el Inventario y su barra a la derecha de la 12.\nNo olvides que deba ser responsivo, así que ajuste el resto de visualizaciones.",
+      "createdAt": "2026-12-21T19:28:17.402Z",
+      "status": "resolved",
+      "sentAt": "2026-12-21T19:28:21.652Z",
+      "resolvedAt": "2026-12-21T19:29:04.066Z"
+    }
+  ]
+}
