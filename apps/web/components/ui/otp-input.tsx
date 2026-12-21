@@ -114,7 +114,7 @@ export function OtpInput({
   const messageId = React.useId();
 
   return (
-    <div className="inline-flex flex-col">
+    <div className="inline-flex w-full flex-col items-center">
       <motion.div
         role="group"
         aria-label={ariaLabel}
@@ -123,7 +123,7 @@ export function OtpInput({
         initial={false}
         animate={shaking && !reduced ? { x: [0, -5, 4, -3, 0] } : { x: 0 }}
         transition={shaking && !reduced ? SHAKE : STILL}
-        className="flex gap-2"
+        className="flex justify-center gap-2"
       >
         {Array.from({ length }).map((_, i) => {
           const active = focusedIndex === i;
@@ -145,7 +145,9 @@ export function OtpInput({
                 aria-describedby={hasMessage ? messageId : undefined}
                 className={cn(
                   'h-11 w-11 rounded-md border border-[var(--color-control-border)] bg-background text-center text-[15px] font-mono uppercase caret-transparent shadow-[0_1px_2px_rgba(0,0,0,0.10)]',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus:border-focus focus:ring-0',
+                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus focus:ring-0',
+                  status === 'idle' &&
+                    'focus:border-[var(--color-primary-500)] focus:shadow-[inset_0_0_0_1px_var(--color-primary-500)]',
                   'disabled:opacity-50',
                   status === 'error' && 'border-alert-error-text',
                   status === 'success' && 'border-feedback-success',

@@ -304,14 +304,14 @@
     min-width: 0;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
-    padding: 1rem 1.125rem;
+    padding: 0.75rem 1rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
     grid-template-areas:
-      'label  chip'
-      'value  ratio'
-      'meta   meta'
-      'bar    bar';
+      'label chip'
+      'value ratio'
+      'value meta'
+      'value bar';
     grid-auto-rows: auto;
     align-content: start;
     gap: 0.25rem 0.5rem;
@@ -398,8 +398,17 @@
     text-overflow: ellipsis;
   }
 
+  .metric-card--attention {
+    grid-template-areas:
+      'label chip'
+      'value ratio'
+      'meta meta'
+      'bar bar';
+  }
+
   .metric-card__value {
     grid-area: value;
+    align-self: center;
     min-width: 0;
     font-size: clamp(1.5rem, 1.2rem + 0.6vw, 1.75rem);
     font-weight: 700;
@@ -455,6 +464,9 @@
 
   .metric-card__meta {
     grid-area: meta;
+    justify-self: end;
+    max-width: 100%;
+    text-align: end;
     line-height: 1.2;
     color: var(--color-text-muted);
     font-size: 0.75rem;
@@ -466,6 +478,9 @@
   .metric-card__bar {
     grid-area: bar;
     display: block;
+    width: 7rem;
+    max-width: 100%;
+    justify-self: end;
     min-width: 0;
   }
 
@@ -1495,11 +1510,10 @@
   }
 
   /* ----- Responsive adjustments ----- */
-  /* Owner decision: below 75rem the four summary cards collapse to a
-   * 2-column grid (the same rhythm the maquette uses at narrower
-   * viewports). The 64rem block below keeps the table-shell switch
-   * which is the only tablet-specific concern there. */
-  @media (max-width: 75rem) {
+  /* Preserve four compact cards through desktop widths; the 64rem
+   * breakpoint gives tablet layouts two columns without forcing a
+   * 2+2 split on desktop screens with a sidebar. */
+  @media (max-width: 64rem) {
     .metrics-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -1618,7 +1632,7 @@
       margin-block-end: 1rem;
     }
     .metrics-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: 1fr;
       gap: 0.5rem;
     }
     .metric-card,
