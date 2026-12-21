@@ -230,7 +230,7 @@ describe('DeviceRevokedPushService', () => {
   it('builds the exact PII-free device_rejected message without operator reasons', () => {
     const message = buildDeviceRejectedMessage({ now: new Date('2026-12-19T00:00:00Z'), requestId: 'req-1' });
     expect(message).toEqual({
-      notification: { title: 'Solicitud rechazada', body: 'Tu solicitud para registrar este dispositivo fue rechazada.' },
+      notification: { title: 'No pudimos registrar este dispositivo', body: 'Tu solicitud para registrar este dispositivo fue rechazada.' },
       data: { schema: '1', type: 'device_rejected', status: 'rejected', request_id: 'req-1', valid_until: '2026-12-20T00:00:00.000Z' },
       android: { ttl: '86400s', priority: 'high', notification: { channel_id: 'inec_class_reminders' } },
       apns: { headers: { 'apns-expiration': '1797724800' }, payload: { aps: { sound: 'default' } } },

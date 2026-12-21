@@ -22,7 +22,7 @@ export function buildDeviceRejectedMessage(input: {
   const ttl = Math.max(0, Math.floor((validUntil.getTime() - input.now.getTime()) / 1000));
   return {
     notification: {
-      title: 'Solicitud rechazada',
+      title: 'No pudimos registrar este dispositivo',
       body: 'Tu solicitud para registrar este dispositivo fue rechazada.',
     },
     data: {
