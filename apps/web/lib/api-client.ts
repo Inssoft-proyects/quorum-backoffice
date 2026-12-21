@@ -22,6 +22,7 @@
  */
 
 import type { z } from 'zod';
+import type { PushNoticeDelivery, PushNoticeFilter, PushNoticeListResponse } from '@/lib/push-notices';
 import {
   BulkCreateMarbetesRequest,
   BulkXlsxCreateRequest,
@@ -717,4 +718,14 @@ export async function listAuditEntries(
 
 export async function getAuditEntry(id: number, cookie?: string): Promise<AuditEntry> {
   return apiGet<AuditEntry>(`/api/v1/audit/${id}`, cookie);
+}
+
+export async function listPushNotices(filter: PushNoticeFilter, cookie?: string): Promise<PushNoticeListResponse> {
+  const qs = buildQueryString({ status: filter.status, notice_type: filter.notice_type, from: filter.from, to: filter.to, search: filter.search, page: filter.page ?? 1, page_size: filter.page_size ?? 20 });
+  return apiGet<PushNoticeListResponse>(`/api/v1/push/notices${qs}`, cookie);
+}
+
+export async function getPushNoticeDeliveries(occurrenceId: string, noticeType: string, version: number, cookie?: string): Promise<PushNoticeDelivery[]> {
+  const qs = buildQueryString({ notice_type: noticeType, version });
+  return apiGet<PushNoticeDelivery[]>(`/api/v1/push/notices/${encodeURIComponent(occurrenceId)}/deliveries${qs}`, cookie);
 }

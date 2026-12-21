@@ -1,0 +1,6 @@
+export type PushNoticeStatus = 'cancelado' | 'por_entregar' | 'no_entregado' | 'entregado' | 'parcial' | 'sin_destinatarios';
+export type PushNoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
+export interface PushNotice { occurrence_id: string; title: string; course_id: string; notice_type: PushNoticeType; version: number; starts_at: string; scheduled_at: string; job_state: 'pending'|'done'|'failed'|'invalidated'; status: PushNoticeStatus; recipients: number; sent: number; failed: number; uncertain: number; skipped: number; pending: number; updated_at: string }
+export interface PushNoticeListResponse { items: PushNotice[]; page: number; page_size: number; total: number; generated_at: string }
+export interface PushNoticeDelivery { installation_id: string; canvas_user_id: number | null; student_name: string | null; matricula: string | null; outcome: string; attempts: number; response_outcome: string | null; attempted_at: string | null; completed_at: string | null; next_attempt_at: string | null }
+export interface PushNoticeFilter { status?: PushNoticeStatus; notice_type?: PushNoticeType; from?: string; to?: string; search?: string; page?: number; page_size?: number }

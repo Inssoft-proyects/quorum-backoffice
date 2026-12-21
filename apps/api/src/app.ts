@@ -42,6 +42,7 @@ import { registerInternalAuthRoutes } from './routes/internal-auth';
 import { registerMfaRoutes } from './routes/mfa';
 import { registerPushInstallationRoutes } from './routes/push-installations';
 import { registerPushNoticeRoutes } from './routes/push-notices';
+import { registerPushNoticesAdminRoutes } from './routes/push-notices-admin';
 import { registerMfaTokenRoutes } from './routes/mfa-tokens';
 import { registerMfaGetSubjectRoutes } from './routes/mfa-get-subject';
 import {
@@ -153,6 +154,7 @@ export async function buildApp(overrides?: {
   await registerMfaRoutes(app as unknown as FastifyInstance);
   await registerPushInstallationRoutes(app as unknown as FastifyInstance);
   await registerPushNoticeRoutes(app as unknown as FastifyInstance);
+  await registerPushNoticesAdminRoutes(app as unknown as FastifyInstance);
   // M3 / MFA SSO redirect endpoints:
   //   - POST /api/v1/mfa/redirect-token (student-session cookie)
   //   - POST /api/v1/mfa/consume (HMAC service-auth, BACKOFFICE_SERVICE_TOKENS)

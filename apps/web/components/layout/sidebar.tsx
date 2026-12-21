@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   Link2,
   MonitorSmartphone,
+  Bell,
   PanelLeftClose,
   PanelLeftOpen,
   ScrollText,
@@ -54,6 +55,7 @@ export function Sidebar({ user, className, collapsed = false, onToggle }: Sideba
     { href: '/marbetes', label: 'Marbetes', visible: true, Icon: IdCard },
     { href: '/asociar', label: 'Asignación de marbetes', visible: true, Icon: Link2 },
     { href: '/dispositivos', label: 'Dispositivos', visible: true, Icon: MonitorSmartphone },
+    { href: '/notificaciones', label: 'Notificaciones', visible: hasAtLeastRole(user.role, 'auditor'), Icon: Bell },
     {
       href: '/audit',
       label: 'Auditoría',

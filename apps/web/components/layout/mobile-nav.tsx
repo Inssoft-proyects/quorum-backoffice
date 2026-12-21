@@ -33,6 +33,7 @@ export function MobileNav({ user }: { user: MeResponse }) {
     { href: '/marbetes', label: 'Marbetes', visible: true },
     { href: '/asociar', label: 'Asignación de marbetes', visible: true },
     { href: '/dispositivos', label: 'Dispositivos', visible: true },
+    { href: '/notificaciones', label: 'Notificaciones', visible: hasAtLeastRole(user.role, 'auditor') },
     {
       href: '/audit',
       label: 'Auditoría',

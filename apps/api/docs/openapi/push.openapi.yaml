@@ -493,6 +493,270 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorEnvelope"
+    get:
+      summary: Lista el estado de avisos push programados
+      tags:
+        - push
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - cancelado
+              - por_entregar
+              - no_entregado
+              - entregado
+              - parcial
+              - sin_destinatarios
+          in: query
+          name: status
+          required: false
+        - schema:
+            type: string
+            enum:
+              - class_reminder
+              - class_rescheduled
+              - class_cancelled
+          in: query
+          name: notice_type
+          required: false
+        - schema:
+            type: string
+            format: date
+          in: query
+          name: from
+          required: false
+        - schema:
+            type: string
+            format: date
+          in: query
+          name: to
+          required: false
+        - schema:
+            type: string
+            maxLength: 200
+          in: query
+          name: search
+          required: false
+        - schema:
+            type: integer
+            exclusiveMinimum: true
+            minimum: 0
+            default: 1
+          in: query
+          name: page
+          required: false
+        - schema:
+            type: integer
+            exclusiveMinimum: true
+            minimum: 0
+            maximum: 100
+            default: 20
+          in: query
+          name: page_size
+          required: false
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        occurrence_id:
+                          type: string
+                        title:
+                          type: string
+                        course_id:
+                          type: string
+                        notice_type:
+                          type: string
+                        version:
+                          type: number
+                        starts_at:
+                          type: string
+                        scheduled_at:
+                          type: string
+                        job_state:
+                          type: string
+                          enum:
+                            - pending
+                            - done
+                            - failed
+                            - invalidated
+                        status:
+                          type: string
+                        recipients:
+                          type: number
+                        sent:
+                          type: number
+                        failed:
+                          type: number
+                        uncertain:
+                          type: number
+                        skipped:
+                          type: number
+                        pending:
+                          type: number
+                        updated_at:
+                          type: string
+                      required:
+                        - occurrence_id
+                        - title
+                        - course_id
+                        - notice_type
+                        - version
+                        - starts_at
+                        - scheduled_at
+                        - job_state
+                        - status
+                        - recipients
+                        - sent
+                        - failed
+                        - uncertain
+                        - skipped
+                        - pending
+                        - updated_at
+                      additionalProperties: false
+                  page:
+                    type: number
+                  page_size:
+                    type: number
+                  total:
+                    type: number
+                  generated_at:
+                    type: string
+                required:
+                  - items
+                  - page
+                  - page_size
+                  - total
+                  - generated_at
+                additionalProperties: false
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
+  /api/v1/push/notices/{occurrence_id}/deliveries:
+    get:
+      summary: Consulta entregas por destinatario de un aviso push
+      tags:
+        - push
+      parameters:
+        - schema:
+            type: string
+            enum:
+              - class_reminder
+              - class_rescheduled
+              - class_cancelled
+          in: query
+          name: notice_type
+          required: true
+        - schema:
+            type: integer
+            exclusiveMinimum: true
+            minimum: 0
+          in: query
+          name: version
+          required: true
+        - schema:
+            type: string
+            minLength: 1
+          in: path
+          name: occurrence_id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    installation_id:
+                      type: string
+                    canvas_user_id:
+                      type:
+                        - number
+                        - "null"
+                    student_name:
+                      type:
+                        - string
+                        - "null"
+                    matricula:
+                      type:
+                        - string
+                        - "null"
+                    outcome:
+                      type: string
+                    attempts:
+                      type: number
+                    response_outcome:
+                      type:
+                        - string
+                        - "null"
+                    attempted_at:
+                      type:
+                        - string
+                        - "null"
+                    completed_at:
+                      type:
+                        - string
+                        - "null"
+                    next_attempt_at:
+                      type:
+                        - string
+                        - "null"
+                  required:
+                    - installation_id
+                    - canvas_user_id
+                    - student_name
+                    - matricula
+                    - outcome
+                    - attempts
+                    - response_outcome
+                    - attempted_at
+                    - completed_at
+                    - next_attempt_at
+                  additionalProperties: false
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
+        "401":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AppErrorEnvelope"
 servers:
   - url: /
     description: Host-relative (resolves to the serving vhost)
