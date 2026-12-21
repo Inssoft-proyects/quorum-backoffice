@@ -167,13 +167,14 @@ Content-Type: application/json
   "brand": "string (optional)",
   "model": "string (optional)",
   "os_version": "string (optional)",
-  "app_version": "string (optional)"
+  "app_version": "string (optional)",
+  "fcm_token": "string (optional, trimmed, 1..4096 chars)"
 }
 ```
 
 - `201 Created`: a new request was created. If the device is absent or revoked and a live `approved` request exists for its serial, that approval is expired with an event and audit entry in the same transaction before the new `pending` request is created.
 - `200 OK`: an equivalent pending request already exists (idempotent), or the active device is already authorized (`status: "approved"`).
-- `400 validation_error`: invalid request body.
+- `400 validation_error`: invalid request body. Optional `fcm_token` is trimmed and must contain 1–4096 characters; it is stored for the approval/rejection push and is never returned or included in the operator queue.
 - `401 deny.marbete_unknown` or `deny.student_inactive`.
 - `409 conflict`: another marbete already holds the pending request for this serial.
 - `429 rate_limited`.

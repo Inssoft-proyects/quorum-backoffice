@@ -3,6 +3,20 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildPushMessage, classifyFcmFailure, FcmClient } from '../../src/lib/fcm-client';
+import { CreateDeviceRequestBody } from '@quorum-backoffice/shared';
+
+describe('device-request FCM token DTO contract', () => {
+  const base = { marbete_code: 'DEVICE-CODE-1234', serial_number: 'SN-123', brand: 'A', model: 'B' };
+  it('keeps the token optional and trims a valid token', () => {
+    expect(CreateDeviceRequestBody.parse(base)).not.toHaveProperty('fcm_token');
+    const parsed = CreateDeviceRequestBody.parse({ ...base, fcm_token: '  token  ' }) as { fcm_token?: string };
+    expect(parsed.fcm_token).toBe('token');
+  });
+  it('rejects empty and overlong tokens', () => {
+    expect(CreateDeviceRequestBody.safeParse({ ...base, fcm_token: '  ' }).success).toBe(false);
+    expect(CreateDeviceRequestBody.safeParse({ ...base, fcm_token: 'x'.repeat(4097) }).success).toBe(false);
+  });
+});
 
 describe('FCM message contract', () => {
   const now = new Date('2026-06-01T10:00:00.000Z');

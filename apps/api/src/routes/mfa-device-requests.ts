@@ -197,6 +197,7 @@ export async function registerMfaDeviceRequestRoutes(app: FastifyInstance): Prom
             model: body.model,
             osVersion: body.os_version,
             appVersion: body.app_version,
+            fcmToken: body.fcm_token,
           },
           metaFromRequest(req),
         );

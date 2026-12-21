@@ -127,6 +127,12 @@ export const CreateDeviceRequestBody = z.object({
   model: requiredText('model', 1, DEVICE_METADATA_MAX),
   os_version: optionalText('os_version', DEVICE_VERSION_MAX),
   app_version: optionalText('app_version', DEVICE_VERSION_MAX),
+  fcm_token: z
+    .string({ invalid_type_error: 'El campo fcm_token debe ser texto.' })
+    .trim()
+    .min(1, 'El campo fcm_token debe tener al menos 1 caracteres.')
+    .max(4096, 'El campo fcm_token debe tener como máximo 4096 caracteres.')
+    .optional(),
 });
 export type CreateDeviceRequestBody = z.infer<typeof CreateDeviceRequestBody>;
 

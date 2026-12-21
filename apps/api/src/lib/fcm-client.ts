@@ -13,6 +13,36 @@ export function buildPushMessage(input: { type: NoticeType; startsAt: Date; vali
   return { notification: { title: eventTitle ?? genericTitle, body }, data: { schema: '1', type: input.type, starts_at: input.startsAt.toISOString(), valid_until: input.validUntil.toISOString(), occurrence_id: input.occurrenceId ?? '', event_title: eventTitle ?? '' }, android: { ttl: `${ttl}s`, priority: 'high', notification: { channel_id: 'inec_class_reminders' } }, apns: { headers: { 'apns-expiration': String(Math.floor(input.validUntil.getTime() / 1000)) }, payload: { aps: { sound: 'default' } } } };
 }
 export type DeviceRevokedReason = 'marbete_reasignado' | 'dispositivo_revocado';
+export function buildDeviceRejectedMessage(input: {
+  now: Date;
+  validUntil?: Date;
+  requestId: string;
+}): PushMessage {
+  const validUntil = input.validUntil ?? new Date(input.now.getTime() + 86_400_000);
+  const ttl = Math.max(0, Math.floor((validUntil.getTime() - input.now.getTime()) / 1000));
+  return {
+    notification: {
+      title: 'Solicitud rechazada',
+      body: 'Tu solicitud para registrar este dispositivo fue rechazada.',
+    },
+    data: {
+      schema: '1',
+      type: 'device_rejected',
+      status: 'rejected',
+      request_id: input.requestId,
+      valid_until: validUntil.toISOString(),
+    },
+    android: {
+      ttl: `${ttl}s`,
+      priority: 'high',
+      notification: { channel_id: 'inec_class_reminders' },
+    },
+    apns: {
+      headers: { 'apns-expiration': String(Math.floor(validUntil.getTime() / 1000)) },
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+}
 export function buildDeviceRevokedMessage(input: {
   now: Date;
   validUntil?: Date;

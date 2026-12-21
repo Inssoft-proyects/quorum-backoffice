@@ -48,6 +48,7 @@ describe('DispositivosService.reactivate approval pushes', () => {
       reject_reason: null,
       reject_comment: null,
       device_id: null,
+      fcm_token: 'reactivation-private-token',
     };
     const client = {
       query: jest.fn(async (sql: string) => {
@@ -81,6 +82,6 @@ describe('DispositivosService.reactivate approval pushes', () => {
 
     expect(result.id).toBe(3);
     expect(notify).toHaveBeenCalledWith([77]);
-    expect(notifyApproved).toHaveBeenCalledWith([3], 'req-1');
+    expect(notifyApproved).toHaveBeenCalledWith([3], 'req-1', 'reactivation-private-token');
   });
 });

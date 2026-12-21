@@ -93,7 +93,7 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
     } while (cursor !== '0');
   }
 
-  const post = (code = CODE, serial = SERIAL) =>
+  const post = (code = CODE, serial = SERIAL, fcmToken?: string) =>
     app.inject({
       method: 'POST',
       url: '/api/v1/mfa/device-requests',
@@ -105,6 +105,7 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
         model: 'SM-X200',
         os_version: '14',
         app_version: '0.4.0',
+        ...(fcmToken === undefined ? {} : { fcm_token: fcmToken }),
       }),
     });
 
@@ -563,6 +564,33 @@ describe('MFA device requests integration (real PostgreSQL + Redis)', () => {
       [body.request_id],
     );
     expect(events.rows.map((r) => r.to_status)).toEqual(['pending']);
+  });
+
+  it('stores an optional trimmed FCM token, replaces it on idempotent create, and never returns it', async () => {
+    const serial = 'SN-DEVICE-REQUEST-FCM-TOKEN';
+    const token = 'private-fcm-token';
+    const created = await post(CODE, serial, `  ${token}  `);
+    expect(created.statusCode).toBe(201);
+    const body = created.json() as Record<string, unknown>;
+    const id = body['request_id'] as string;
+    requestIds.push(id);
+    expect(JSON.stringify(body)).not.toContain(token);
+    const stored = await pool.query<{ fcm_token: string | null }>(
+      'SELECT fcm_token FROM device_requests WHERE request_id = $1', [id],
+    );
+    expect(stored.rows).toEqual([{ fcm_token: token }]);
+
+    const updated = await post(CODE, serial, 'replacement-private-token');
+    expect(updated.statusCode).toBe(200);
+    expect(JSON.stringify(updated.json())).not.toContain('replacement-private-token');
+    const current = await pool.query<{ fcm_token: string | null }>(
+      'SELECT fcm_token FROM device_requests WHERE request_id = $1', [id],
+    );
+    expect(current.rows).toEqual([{ fcm_token: 'replacement-private-token' }]);
+
+    const invalid = await post(CODE, 'SN-DEVICE-REQUEST-FCM-INVALID', '   ');
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ code: 'validation_error' });
   });
 
   it('answers the documented deny codes: unknown request, unknown marbete and inactive student', async () => {

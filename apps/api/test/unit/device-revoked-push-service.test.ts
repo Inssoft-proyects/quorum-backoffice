@@ -1,4 +1,4 @@
-import { buildDeviceApprovedMessage, buildDeviceRevokedMessage } from '../../src/lib/fcm-client';
+import { buildDeviceApprovedMessage, buildDeviceRejectedMessage, buildDeviceRevokedMessage } from '../../src/lib/fcm-client';
 import { DeviceRevokedPushService } from '../../src/services/device-revoked-push-service';
 
 describe('DeviceRevokedPushService', () => {
@@ -71,7 +71,7 @@ describe('DeviceRevokedPushService', () => {
       (call) => typeof call[0] === 'string' && call[0].includes('UPDATE push_installations'),
     );
     expect(update).toBeDefined();
-    expect((update?.[1] as unknown[])[0]).toBe('inst-1');
+    expect((update?.[1] as unknown[])[0]).toBe('private-token');
   });
 
   it('does nothing when FCM project or environment is not configured', async () => {
@@ -193,6 +193,29 @@ describe('DeviceRevokedPushService', () => {
     );
   });
 
+  it('deduplicates the stored request token against device installations', async () => {
+    const db = { query: jest.fn(async () => ({ rows: [row] })) };
+    const fcm = { send: jest.fn(async () => undefined) };
+    const service = new DeviceRevokedPushService({ db: db as never, fcm, projectId: 'p', environment: 'qa' });
+
+    await service.notifyApproved([55], 'req-1', 'private-token');
+
+    expect(fcm.send).toHaveBeenCalledTimes(1);
+    expect(fcm.send).toHaveBeenCalledWith(expect.objectContaining({ token: 'private-token' }));
+  });
+
+  it('sends the rejection notice to the request token and swallows transport failures without logging it', async () => {
+    const db = { query: jest.fn(async () => ({ rows: [] })) };
+    const fcm = { send: jest.fn(async () => { throw new Error('transport failed'); }) };
+    const log = { info: jest.fn(), warn: jest.fn() };
+    const service = new DeviceRevokedPushService({ db: db as never, fcm, projectId: 'p', environment: 'qa', log });
+
+    await expect(service.notifyRejected('private-token', 'req-1')).resolves.toBeUndefined();
+    expect(fcm.send).toHaveBeenCalledWith(expect.objectContaining({ token: 'private-token' }));
+    expect(JSON.stringify(log)).not.toContain('private-token');
+    expect(log.info).toHaveBeenCalledWith(expect.objectContaining({ sent: 0, failed: 1 }), 'device_rejected_push_completed');
+  });
+
   it('builds a PII-free device_approved FCM message', () => {
     const message = buildDeviceApprovedMessage({
       now: new Date('2026-12-19T00:00:00Z'),
@@ -202,6 +225,17 @@ describe('DeviceRevokedPushService', () => {
     expect(message.data.type).toBe('device_approved');
     expect(message.data.request_id).toBe('req-1');
     expect(message.data.schema).toBe('1');
+  });
+
+  it('builds the exact PII-free device_rejected message without operator reasons', () => {
+    const message = buildDeviceRejectedMessage({ now: new Date('2026-12-19T00:00:00Z'), requestId: 'req-1' });
+    expect(message).toEqual({
+      notification: { title: 'Solicitud rechazada', body: 'Tu solicitud para registrar este dispositivo fue rechazada.' },
+      data: { schema: '1', type: 'device_rejected', status: 'rejected', request_id: 'req-1', valid_until: '2026-12-20T00:00:00.000Z' },
+      android: { ttl: '86400s', priority: 'high', notification: { channel_id: 'inec_class_reminders' } },
+      apns: { headers: { 'apns-expiration': '1797724800' }, payload: { aps: { sound: 'default' } } },
+    });
+    expect(Object.values(message.data).every((value) => typeof value === 'string')).toBe(true);
   });
 
   it('builds a PII-free device_revoked FCM message with the existing Android channel', () => {

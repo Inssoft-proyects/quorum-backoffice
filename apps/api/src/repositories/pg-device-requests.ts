@@ -52,7 +52,8 @@ const ROW_COLUMNS = `
   dr.decided_by,
   dr.reject_reason,
   dr.reject_comment,
-  dr.device_id`;
+  dr.device_id,
+  dr.fcm_token`;
 
 /**
  * How a serial is compared in this repository.
@@ -92,6 +93,7 @@ export interface DeviceRequestRow {
   reject_reason: string | null;
   reject_comment: string | null;
   device_id: number | null;
+  fcm_token?: string | null;
 }
 
 /**
@@ -117,6 +119,7 @@ export interface DeviceRequestInsertArgs {
   decidedBy: string | null;
   createdIp: string | null;
   traceId: string | null;
+  fcmToken?: string | null;
 }
 
 export interface DeviceRequestDecisionArgs {
@@ -209,10 +212,10 @@ export class PgDeviceRequestRepo {
       `WITH inserted AS (
          INSERT INTO device_requests
            (marbete_id, student_id, serial_number, brand, model, os_version, app_version,
-            status, decided_at, decided_by, created_ip, trace_id, expires_at)
+            status, decided_at, decided_by, created_ip, trace_id, expires_at, fcm_token)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8::device_request_status,
                  CASE WHEN $8::text = 'pending' THEN NULL ELSE now() END,
-                 $9, $10, $11, now() + interval '30 days')
+                 $9, $10, $11, now() + interval '30 days', $12)
          ON CONFLICT (serial_number) WHERE status IN ('pending', 'approved') DO NOTHING
          RETURNING *
        )
@@ -229,9 +232,19 @@ export class PgDeviceRequestRepo {
         args.decidedBy,
         args.createdIp,
         args.traceId,
+        args.fcmToken ?? null,
       ],
     );
     return r.rows[0] ?? null;
+  }
+
+  /** Replace the token only on the matching live pending request. */
+  async updatePendingFcmToken(requestId: string, marbeteId: number, token: string): Promise<void> {
+    await this.client.query(
+      `UPDATE device_requests SET fcm_token = $3
+        WHERE request_id = $1 AND marbete_id = $2 AND status = 'pending' AND expires_at > now()`,
+      [requestId, marbeteId, token],
+    );
   }
 
   /** Expire the live approval for a serial before a new request is opened. */

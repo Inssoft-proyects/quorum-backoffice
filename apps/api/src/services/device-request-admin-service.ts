@@ -339,14 +339,23 @@ export class DeviceRequestAdminService {
           revokedDeviceIds,
         ),
       );
-      if (revokedDeviceIds.length > 0) {
-        await this.deviceRevokedPush?.notify(revokedDeviceIds);
-      }
-      if (decision === 'approve' && result.dispositivoId !== null) {
-        await this.deviceRevokedPush?.notifyApproved?.(
-          [result.dispositivoId],
-          result.requestId,
-        );
+      try {
+        if (revokedDeviceIds.length > 0) {
+          await this.deviceRevokedPush?.notify(revokedDeviceIds);
+        }
+        if (decision === 'approve' && result.dispositivoId !== null) {
+          if (existing.fcm_token) {
+            await this.deviceRevokedPush?.notifyApproved?.(
+              [result.dispositivoId], result.requestId, existing.fcm_token,
+            );
+          } else {
+            await this.deviceRevokedPush?.notifyApproved?.([result.dispositivoId], result.requestId);
+          }
+        } else if (decision === 'reject') {
+          await this.deviceRevokedPush?.notifyRejected?.(existing.fcm_token, result.requestId);
+        }
+      } catch (pushError) {
+        this.log.warn({ err: (pushError as Error)?.message }, 'device_request_push_failed');
       }
       return result;
     } catch (error) {

@@ -105,6 +105,7 @@ export interface DeviceRequestRepoLike {
   findPendingBySerial(serialNumber: string): Promise<DeviceRequestRow | null>;
   expireStalePending(serialNumber: string): Promise<DeviceRequestRow[]>;
   insert(args: DeviceRequestInsertArgs): Promise<DeviceRequestRow | null>;
+  updatePendingFcmToken?(requestId: string, marbeteId: number, token: string): Promise<void>;
   decide(args: DeviceRequestDecisionArgs): Promise<DeviceRequestRow | null>;
   lockSerial(serialNumber: string): Promise<void>;
   findByRequestId(requestId: string): Promise<DeviceRequestRow | null>;
@@ -178,6 +179,7 @@ export interface DeviceRequestCreateInput {
   model: string;
   osVersion?: string;
   appVersion?: string;
+  fcmToken?: string;
 }
 
 export interface DeviceRequestMeta {
@@ -359,6 +361,9 @@ export class MfaDeviceRequestService {
             throw new AppError('deny.serial_in_use', DEVICE_REQUEST_MESSAGES.serialInUse, 409);
           }
 
+          if (livePending && input.fcmToken !== undefined) {
+            await repo.updatePendingFcmToken?.(livePending.request_id, marbete.id, input.fcmToken);
+          }
           const row =
             livePending === null
               ? await repo.insert(this.insertArgs(input, marbete.id, student.id, 'approved', meta))
@@ -424,6 +429,9 @@ export class MfaDeviceRequestService {
         if (pending.marbete_id !== marbete.id) {
           throw new AppError('deny.serial_in_use', DEVICE_REQUEST_MESSAGES.serialInUse, 409);
         }
+        if (input.fcmToken !== undefined) {
+          await repo.updatePendingFcmToken?.(pending.request_id, marbete.id, input.fcmToken);
+        }
         await this.auditCreate(client, pending, 'idempotent', meta, marbete.public_uid);
         return this.pendingResult(pending, false);
       }
@@ -441,6 +449,9 @@ export class MfaDeviceRequestService {
         // student's request, so the same guard as step 6 applies.
         if (winner.marbete_id !== marbete.id) {
           throw new AppError('deny.serial_in_use', DEVICE_REQUEST_MESSAGES.serialInUse, 409);
+        }
+        if (input.fcmToken !== undefined) {
+          await repo.updatePendingFcmToken?.(winner.request_id, marbete.id, input.fcmToken);
         }
         await this.auditCreate(client, winner, 'idempotent', meta, marbete.public_uid);
         return this.pendingResult(winner, false);
@@ -513,6 +524,7 @@ export class MfaDeviceRequestService {
       decidedBy: status === 'approved' ? ALREADY_AUTHORIZED_ACTOR : null,
       createdIp: meta.ip ?? null,
       traceId: meta.traceId ?? null,
+      fcmToken: input.fcmToken ?? null,
     };
   }
 

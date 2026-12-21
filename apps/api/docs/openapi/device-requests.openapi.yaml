@@ -91,6 +91,10 @@ components:
         app_version:
           type: string
           maxLength: 32
+        fcm_token:
+          type: string
+          minLength: 1
+          maxLength: 4096
       required:
         - marbete_code
         - serial_number

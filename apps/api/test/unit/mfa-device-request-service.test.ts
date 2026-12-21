@@ -96,6 +96,7 @@ function build(overrides: BuildOverrides = {}) {
 
   const repo: DeviceRequestRepoLike = {
     findPendingBySerial: jest.fn(async () => pending),
+    updatePendingFcmToken: jest.fn(async () => undefined),
     lockSerial: jest.fn(async () => undefined),
     expireStalePending: jest.fn(async () => overrides.stale ?? []),
     insert: jest.fn(async (args) => {
@@ -269,6 +270,17 @@ describe('MfaDeviceRequestService.create', () => {
     expect(b.events).toEqual([
       expect.objectContaining({ toStatus: 'pending', fromStatus: null }),
     ]);
+  });
+
+  it('replaces the token on the matching live pending request without exposing it', async () => {
+    const token = 'latest-private-fcm-token';
+    const b = build({ pending: row({ fcm_token: 'old-token' }) });
+    const result = await b.service.create({ ...input, fcmToken: token });
+
+    expect(result).not.toHaveProperty('fcm_token');
+    expect(b.repo.updatePendingFcmToken).toHaveBeenCalledWith(REQUEST_ID, 7, token);
+    expect(JSON.stringify(b.events)).not.toContain(token);
+    expect((b.pool.query.mock.calls as unknown as unknown[][]).flat().join(' ')).not.toContain(token);
   });
 
   it('answers 200 with the same request id for the same serial and marbete', async () => {

@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import {
   buildDeviceApprovedMessage,
+  buildDeviceRejectedMessage,
   buildDeviceRevokedMessage,
   FcmClient,
   type DeviceRevokedReason,
@@ -17,7 +18,8 @@ export interface DeviceRevokedLogger {
 /** Minimal surface the device access push paths need; tests can substitute a fake. */
 export interface DeviceRevokedPushLike {
   notify(deviceIds: number[], reason?: DeviceRevokedReason): Promise<void>;
-  notifyApproved?(deviceIds: number[], requestId?: string): Promise<void>;
+  notifyApproved?(deviceIds: number[], requestId?: string, requestToken?: string | null): Promise<void>;
+  notifyRejected?(requestToken: string | null | undefined, requestId: string): Promise<void>;
 }
 
 export interface DeviceRevokedPushDeps {
@@ -72,18 +74,30 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
     );
   }
 
-  async notifyApproved(deviceIds: number[], requestId?: string): Promise<void> {
+  async notifyApproved(deviceIds: number[], requestId?: string, requestToken?: string | null): Promise<void> {
     await this.deliver(
       deviceIds,
       buildDeviceApprovedMessage({ now: this.now(), ...(requestId ? { requestId } : {}) }),
       'device_approved_push',
+      requestToken ?? undefined,
+    );
+  }
+
+  async notifyRejected(requestToken: string | null | undefined, requestId: string): Promise<void> {
+    if (!requestToken) return;
+    await this.deliver(
+      [],
+      buildDeviceRejectedMessage({ now: this.now(), requestId }),
+      'device_rejected_push',
+      requestToken,
     );
   }
 
   private async deliver(
     deviceIds: number[],
     message: PushMessage,
-    logPrefix: 'device_revoked_push' | 'device_approved_push',
+    logPrefix: 'device_revoked_push' | 'device_approved_push' | 'device_rejected_push',
+    requestToken?: string,
   ): Promise<void> {
     const ids = Array.from(
       new Set(
@@ -92,12 +106,12 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
           .filter((id) => Number.isInteger(id) && id > 0),
       ),
     );
-    if (ids.length === 0) return;
+    if (ids.length === 0 && !requestToken) return;
 
     const projectId = this.projectId ?? process.env.FCM_PROJECT_ID;
     const environment = this.environment ?? process.env.FCM_ENVIRONMENT;
     if (!this.db || !projectId || !environment) {
-      this.log?.warn?.({ devices: ids.length }, `${logPrefix}_skipped_unconfigured`);
+      this.log?.warn?.({ devices: ids.length, request_token: Boolean(requestToken) }, `${logPrefix}_skipped_unconfigured`);
       return;
     }
 
@@ -115,7 +129,17 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
       let sent = 0;
       let invalid = 0;
       let failed = 0;
-      for (const installation of result.rows) {
+      const seenTokens = new Set<string>();
+      const installations = result.rows.filter((installation) => {
+        if (seenTokens.has(installation.fcm_token)) return false;
+        seenTokens.add(installation.fcm_token);
+        return true;
+      });
+      if (requestToken && !seenTokens.has(requestToken)) {
+        installations.push({ installation_id: '', fcm_token: requestToken });
+        seenTokens.add(requestToken);
+      }
+      for (const installation of installations) {
         try {
           await this.fcm.send({
             projectId,
@@ -131,20 +155,23 @@ export class DeviceRevokedPushService implements DeviceRevokedPushLike {
               .query(
                 `UPDATE push_installations
                     SET expires_at = now()
-                  WHERE installation_id = $1
+                  WHERE fcm_token = $1
                     AND project_id = $2
                     AND environment = $3`,
-                [installation.installation_id, projectId, environment],
+                [installation.fcm_token, projectId, environment],
               )
               .catch(() => undefined);
           } else {
             failed += 1;
+            if (kind === 'configuration') {
+              this.log?.warn?.({ reason: 'configuration' }, `${logPrefix}_send_skipped_unconfigured`);
+            }
           }
         }
       }
-      if (result.rows.length > 0) {
+      if (installations.length > 0) {
         this.log?.info?.(
-          { devices: ids.length, installations: result.rows.length, sent, invalid, failed },
+          { devices: ids.length, installations: installations.length, sent, invalid, failed },
           `${logPrefix}_completed`,
         );
       }

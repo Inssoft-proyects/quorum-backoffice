@@ -560,23 +560,30 @@ export class DispositivosService {
           decision.dispositivoId === null ? null : await repo.findById(decision.dispositivoId);
         if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
         await this.writeReactivateAudit(client, actor, otpResult.otpId, before, row, meta);
-        return { row, decidedRequestId: decision.requestId };
+        return { row, decidedRequestId: decision.requestId, requestToken: pending.fcm_token ?? null };
       }
 
       const row = await repo.reactivate(id, {});
       if (!row) throw AppError.conflict('dispositivo cannot be reactivated');
       await this.writeReactivateAudit(client, actor, otpResult.otpId, before, row, meta);
-      return { row, decidedRequestId: null };
+      return { row, decidedRequestId: null, requestToken: null };
     });
 
     if (revokedDeviceIds.length > 0) {
       await this.deviceRevokedPush?.notify(revokedDeviceIds);
     }
     if (outcome.decidedRequestId) {
-      await this.deviceRevokedPush?.notifyApproved?.(
-        [outcome.row.id],
-        outcome.decidedRequestId,
-      );
+      try {
+        if (outcome.requestToken) {
+          await this.deviceRevokedPush?.notifyApproved?.(
+            [outcome.row.id], outcome.decidedRequestId, outcome.requestToken,
+          );
+        } else {
+          await this.deviceRevokedPush?.notifyApproved?.([outcome.row.id], outcome.decidedRequestId);
+        }
+      } catch (pushError) {
+        this.log.warn({ err: (pushError as Error)?.message }, 'device_request_push_failed');
+      }
       this.log.info(
         { actor, dispositivoId: id, requestId: outcome.decidedRequestId },
         'dispositivo_reactivate_decided_pending_request',

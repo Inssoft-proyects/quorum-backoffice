@@ -28,12 +28,15 @@ function pendingRow(overrides: Partial<DeviceRequestRow> = {}): DeviceRequestRow
   };
 }
 
-function build(assignDevice: DeviceRequestAdminRepoLike['assignDevice']) {
+function build(
+  assignDevice: DeviceRequestAdminRepoLike['assignDevice'],
+  options: { request?: DeviceRequestRow; push?: { notify: jest.Mock; notifyApproved: jest.Mock; notifyRejected: jest.Mock } } = {},
+) {
   const client = { query: jest.fn(async () => ({ rows: [] })) };
   const repo: DeviceRequestAdminRepoLike = {
-    findByRequestId: jest.fn(async () => pendingRow()),
+    findByRequestId: jest.fn(async () => options.request ?? pendingRow()),
     list: jest.fn(async () => ({ rows: [], total: 0 })),
-    decide: jest.fn(async () => pendingRow({ status: 'approved', device_id: 55 })),
+    decide: jest.fn(async (args) => pendingRow({ status: args.decision === 'approve' ? 'approved' : 'rejected', device_id: 55 })),
     assignDevice: jest.fn(assignDevice),
     insertEvent: jest.fn(async () => undefined),
   };
@@ -43,6 +46,7 @@ function build(assignDevice: DeviceRequestAdminRepoLike['assignDevice']) {
     log: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
     otp: { verify: jest.fn(async () => ({ ok: true as const, otpId: 'otp-1' })) } as never,
     repoFactory: () => repo,
+    ...(options.push ? { deviceRevokedPush: options.push } : {}),
     dispositivoRepoFactory: () =>
       ({
         findBySerialNumber: jest.fn(async () => ({ id: 55, serial_number: 'SN-REVOKED-1', status: 'active' })),
@@ -164,6 +168,58 @@ describe('DeviceRequestAdminService approval conflicts', () => {
     expect(actions).toContain('dispositivo.revoke');
     expect(actions).toContain('dispositivo.devuelto');
     expect(actions).toContain('dispositivo.entrega_reemplazada');
+  });
+
+  it('includes the stored request token in the post-commit approval push', async () => {
+    const push = {
+      notify: jest.fn(async () => undefined),
+      notifyApproved: jest.fn(async () => undefined),
+      notifyRejected: jest.fn(async () => undefined),
+    };
+    const { service } = build(async () => ({ id: 88, marbete_id: 20, student_id: 11 }), {
+      request: pendingRow({ fcm_token: 'private-request-token' }),
+      push,
+    });
+    await service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin');
+    expect(push.notifyApproved).toHaveBeenCalledWith([55], REQUEST_ID, 'private-request-token');
+  });
+
+  it('does not send a second push for an idempotent repeat decision', async () => {
+    const push = {
+      notify: jest.fn(async () => undefined),
+      notifyApproved: jest.fn(async () => undefined),
+      notifyRejected: jest.fn(async () => undefined),
+    };
+    const { service } = build(async () => ({ id: 88, marbete_id: 20, student_id: 11 }), {
+      request: pendingRow({ status: 'approved', fcm_token: 'private-request-token' }),
+      push,
+    });
+    await expect(service.approve(REQUEST_ID, { comment: null, otpCode: '123456' }, 'admin'))
+      .resolves.toMatchObject({ status: 'approved' });
+    expect(push.notifyApproved).not.toHaveBeenCalled();
+    expect(push.notifyRejected).not.toHaveBeenCalled();
+  });
+
+  it('sends rejection only after the decision commits and keeps operator text out of the push call', async () => {
+    const order: string[] = [];
+    const push = {
+      notify: jest.fn(async () => undefined),
+      notifyApproved: jest.fn(async () => undefined),
+      notifyRejected: jest.fn(async () => { order.push('push'); }),
+    };
+    const { service } = build(async () => ({ id: 88, marbete_id: 20, student_id: 11 }), {
+      request: pendingRow({ fcm_token: 'private-request-token' }),
+      push,
+    });
+    const result = await service.reject(REQUEST_ID, {
+      rejectReason: 'otro', rejectComment: 'private operator comment', otpCode: '123456',
+    }, 'admin');
+    order.unshift('decision-returned');
+
+    expect(result.status).toBe('rejected');
+    expect(push.notifyRejected).toHaveBeenCalledWith('private-request-token', REQUEST_ID);
+    expect(push.notifyApproved).not.toHaveBeenCalled();
+    expect(order).toEqual(['decision-returned', 'push']);
   });
 
   it('expires another device approved request for the same marbete and revokes that device', async () => {

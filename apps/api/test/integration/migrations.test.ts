@@ -102,6 +102,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0039_audit_action_device_request_expire.sql',
       '0040_reconcile_device_request_single_approved.sql',
       '0041_push_occurrences_title.sql',
+      '0042_device_requests_fcm_token.sql',
     ]);
     expect(result.skipped).toEqual([]);
   });
@@ -151,6 +152,7 @@ describe('migrations runner (integration, real PG)', () => {
       '0039_audit_action_device_request_expire.sql',
       '0040_reconcile_device_request_single_approved.sql',
       '0041_push_occurrences_title.sql',
+      '0042_device_requests_fcm_token.sql',
     ]);
   });
 
@@ -255,7 +257,7 @@ describe('migrations runner (integration, real PG)', () => {
       'os_version', 'app_version', 'status', 'requested_at', 'decided_at', 'decided_by',
       'reject_reason', 'reject_comment',
       // 0036_device_requests_contract.sql
-      'expires_at', 'device_id', 'created_ip', 'trace_id',
+      'expires_at', 'device_id', 'created_ip', 'trace_id', 'fcm_token',
     ]);
 
     const statuses = await pool.query<{ enum_label: string }>(
