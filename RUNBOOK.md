@@ -519,9 +519,10 @@ Notes that matter when editing it:
   canvas lists are dropped because CSP has no IPv6 host sources.
 - `sub_filter` rewrites the token prefix to `/design/`; it needs an uncompressed response, so the
   location clears `Accept-Encoding`, and SSE (`/design/events`) needs `proxy_buffering off`.
-- The canvas is reachable by anyone who knows the URL, including its comment endpoints, which
-  deliver messages into the Pi session. Stop the canvas with the `gentle_design` tool (`stop`) to
-  take `/design` down.
+- `/design/` is protected with HTTP Basic Auth (`user design`, credential in
+  `/etc/nginx/gentle-design.htpasswd`) because the canvas comment endpoints deliver messages into
+  the Pi session. The script prints the password it generated (or takes `GENTLE_DESIGN_PASSWORD`).
+  Stop the canvas with the `gentle_design` tool (`stop`) to take `/design` down.
 
 ### Device assignment (admin + OTP)
 
