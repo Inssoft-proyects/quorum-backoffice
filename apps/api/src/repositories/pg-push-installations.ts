@@ -12,8 +12,66 @@ export interface PushSession {
   device_authorized: boolean;
 }
 
+export interface PushInstallationToken {
+  installationId: string;
+  fcmToken: string;
+}
+
 export class PgPushInstallationsRepo {
   constructor(private readonly pool: Client) {}
+
+  /**
+   * Active, unexpired installation of this project/environment, addressed by
+   * its opaque installation id (immediate notice, bearer path).
+   */
+  async findActiveInstallation(
+    installationId: string,
+    projectId: string,
+    environment: string,
+  ): Promise<PushInstallationToken | null> {
+    const result = await this.pool.query<PushInstallationToken>(
+      `SELECT installation_id AS "installationId", fcm_token AS "fcmToken"
+         FROM push_installations
+        WHERE installation_id = $1 AND project_id = $2 AND environment = $3
+          AND expires_at > now()`,
+      [installationId, projectId, environment],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  /**
+   * Active, unexpired installations bound to one MFA session (immediate
+   * notice, signed-user cookie path).
+   */
+  async findActiveForSession(
+    sessionId: string,
+    projectId: string,
+    environment: string,
+  ): Promise<PushInstallationToken[]> {
+    const result = await this.pool.query<PushInstallationToken>(
+      `SELECT installation_id AS "installationId", fcm_token AS "fcmToken"
+         FROM push_installations
+        WHERE session_id = $1 AND project_id = $2 AND environment = $3
+          AND expires_at > now()
+        ORDER BY installation_id`,
+      [sessionId, projectId, environment],
+    );
+    return result.rows;
+  }
+
+  /** Deactivate every row of this project/environment holding the token. */
+  async expireByToken(
+    projectId: string,
+    environment: string,
+    fcmToken: string,
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE push_installations
+          SET expires_at = now()
+        WHERE project_id = $1 AND environment = $2 AND fcm_token = $3`,
+      [projectId, environment, fcmToken],
+    );
+  }
 
   async findActiveForCanvasUsers(canvasUserIds: number[], projectId: string, environment: string): Promise<PushRecipient[]> {
     if (canvasUserIds.length === 0) return [];

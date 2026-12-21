@@ -139,6 +139,13 @@ const ConfigSchema = z.object({
   DEVICE_REQUEST_RATE_LIMIT_IP_MAX: z.coerce.number().int().positive().default(20),
   DEVICE_REQUEST_STATE_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(60),
 
+  // Immediate push notices (`POST /api/v1/push/notices`, odd/tasks/avisos-push-bearer.md).
+  // Shared bearer secret a trusted caller presents as `Authorization: Bearer`
+  // to send a notice to an installation or a raw FCM token (signed or unsigned
+  // users). Optional: when absent (or shorter than 16 chars) the bearer path
+  // fails closed and only the MFA session cookie can dispatch. Never log it.
+  TOKEN_BEARER_PUSH: z.string().trim().min(16, 'TOKEN_BEARER_PUSH must be at least 16 chars').optional(),
+
   // Push installation registration (`PUT/DELETE /api/v1/push/installations`).
   // One budget per MFA session (S12: 30 per minute).
   PUSH_INSTALLATION_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(30),

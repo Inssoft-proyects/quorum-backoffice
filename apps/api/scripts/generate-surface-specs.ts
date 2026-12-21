@@ -60,10 +60,10 @@ const SURFACES: SurfaceSpec[] = [
   {
     surface: 'push',
     file: 'push.openapi.yaml',
-    prefixes: ['/api/v1/push/installations'],
-    title: 'Quorum — Notificaciones push (registro de instalaciones)',
+    prefixes: ['/api/v1/push/installations', '/api/v1/push/notices'],
+    title: 'Quorum — Notificaciones push (registro de instalaciones y avisos inmediatos)',
     description:
-      'Registro y baja de instalaciones push (FCM) para una sesión MFA vigente con dispositivo autorizado.',
+      'Registro y baja de instalaciones push (FCM) para una sesión MFA vigente con dispositivo autorizado, y envío inmediato de avisos push con bearer token (TOKEN_BEARER_PUSH) o cookie de sesión MFA.',
   },
 ];
 

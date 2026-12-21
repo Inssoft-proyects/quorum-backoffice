@@ -51,6 +51,7 @@ Backoffice service.
 | `CANVAS_PORTAL_API_TOKEN`                  | yes       | —                       | HMAC bearer token for portal-api                                        |
 | `SESSION_SECRET`                           | yes       | —                       | ≥32 chars; HMAC for cookie                                              |
 | `SESSION_TTL_SECONDS`                      | no        | 3600                    | Session lifetime                                                        |
+| `TOKEN_BEARER_PUSH`                        | no        | —                       | ≥16 chars; bearer for `POST /api/v1/push/notices`; absent → bearer rejected |
 | `AUTH_COOKIE_NAME`                         | no        | `sid`                   | Set to `__Host-sid` in prod (requires Secure flag)                      |
 | `AUTH_COOKIE_SECURE`                       | no        | true                    | Set to false only in dev/test                                           |
 | `AUTH_LOGIN_MAX_ATTEMPTS`                  | no        | 5                       | Per-email rate limit                                                    |

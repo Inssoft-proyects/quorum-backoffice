@@ -1,8 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Quorum — Notificaciones push (registro de instalaciones)
+  title: Quorum — Notificaciones push (registro de instalaciones y avisos inmediatos)
   version: 0.1.0
-  description: Registro y baja de instalaciones push (FCM) para una sesión MFA vigente con dispositivo autorizado.
+  description: Registro y baja de instalaciones push (FCM) para una sesión MFA vigente con dispositivo autorizado, y envío
+    inmediato de avisos push con bearer token (TOKEN_BEARER_PUSH) o cookie de sesión MFA.
 components:
   schemas:
     ErrorEnvelope:
@@ -361,6 +362,11 @@ paths:
           in: path
           name: installation_id
           required: true
+      responses:
+        "200":
+          description: Default Response
+  /api/v1/push/notices:
+    post:
       responses:
         "200":
           description: Default Response

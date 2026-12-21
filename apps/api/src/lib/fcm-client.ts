@@ -78,6 +78,50 @@ export function buildDeviceApprovedMessage(input: {
     },
   };
 }
+/**
+ * Immediate operator/service notice (`POST /api/v1/push/notices`).
+ *
+ * Reuses the same transport shape as the scheduled and device notices: a
+ * 24-hour validity window, the shared Android channel and APNs default sound.
+ * The caller supplies the title and body; `data` is always string-only and the
+ * reserved keys (`schema`, `type`, `valid_until`) cannot be overridden.
+ */
+export function buildManualNoticeMessage(input: {
+  title: string;
+  body: string;
+  data?: Record<string, string>;
+  now: Date;
+  validUntil?: Date;
+}): PushMessage {
+  const validUntil = input.validUntil ?? new Date(input.now.getTime() + 86_400_000);
+  const ttl = Math.max(0, Math.floor((validUntil.getTime() - input.now.getTime()) / 1000));
+  const callerData: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input.data ?? {})) {
+    if (key === 'schema' || key === 'type' || key === 'valid_until') continue;
+    callerData[key] = value;
+  }
+  return {
+    notification: {
+      title: input.title,
+      body: input.body,
+    },
+    data: {
+      schema: '1',
+      type: 'manual_notice',
+      valid_until: validUntil.toISOString(),
+      ...callerData,
+    },
+    android: {
+      ttl: `${ttl}s`,
+      priority: 'high',
+      notification: { channel_id: 'inec_class_reminders' },
+    },
+    apns: {
+      headers: { 'apns-expiration': String(Math.floor(validUntil.getTime() / 1000)) },
+      payload: { aps: { sound: 'default' } },
+    },
+  };
+}
 export function classifyFcmFailure(status: number, body: any): FcmFailureKind {
   const code = body?.error?.details?.find((x: any) => typeof x?.errorCode === 'string')?.errorCode;
   if (code === 'UNREGISTERED' || code === 'INVALID_ARGUMENT' && status === 404) return 'invalid_token';

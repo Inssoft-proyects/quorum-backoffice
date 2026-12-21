@@ -26,6 +26,29 @@ When a device is revoked because a marbete was reassigned (`marbete_reasignado`)
 
 When a device request is approved (queue approval or reactivation that approves a pending request), the API sends one immediate FCM notification to every unexpired `push_installations` row linked to the approved `device_id`. It is separate from the scheduled class-notice pipeline and best-effort after commit. The PII-free message has title `Dispositivo aprobado`, body `Tu dispositivo fue aprobado. Ya puedes iniciar sesión.`, and string-only `data` with `schema: "1"`, `type: "device_approved"`, `status: "approved"`, `request_id` and `valid_until` (24 hours). It reuses Android channel `inec_class_reminders`; a definitive `invalid_token` response expires the installation.
 
+## Immediate push notice (`POST /api/v1/push/notices`)
+
+A trusted caller can dispatch one immediate notice without waiting for the Canvas schedule. The endpoint is published in the same `/push/` OpenAPI surface and accepts two credential alternatives that coexist:
+
+- `Authorization: Bearer <TOKEN_BEARER_PUSH>` — service bearer token for signed and unsigned recipients. The body must name exactly one recipient: `installation_id` (an active, unexpired row of `push_installations` in the configured `FCM_PROJECT_ID`/`FCM_ENVIRONMENT`) or `fcm_token` (a raw FCM token, sent directly without requiring a stored row or an MFA session).
+- MFA session cookie `__Host-mfa_sid` — signed user, validated with the `GET /api/v1/mfa/session` rules (active student session with an authorized device). The session determines the recipients: every active, unexpired installation bound to that session. `installation_id` and `fcm_token` are forbidden on this path.
+
+When an `Authorization` header is present only the bearer path applies, so a wrong or malformed bearer answers `401` even if a valid cookie is also sent. `TOKEN_BEARER_PUSH` is trimmed and must be at least 16 characters; when absent or empty every bearer request is rejected with `401` (fail closed), while the cookie path keeps working. Comparison is constant-time over SHA-256 digests of both values. The bearer token, the session cookie and the FCM token are never logged.
+
+The body is strict JSON: `title` (trimmed, 1–200), `body` (trimmed, 1–500), optional `data` (at most 10 entries, keys `^[a-z0-9_]{1,40}$`, string values 1–512; the reserved keys `schema`, `type` and `valid_until` are rejected). The FCM message reuses the existing transport shape: `notification: { title, body }`, string-only `data` with `schema: "1"`, `type: "manual_notice"` and `valid_until` (now + 24 h, ISO-8601 UTC) merged with the caller's `data`; Android TTL in remaining seconds, `priority: "high"`, channel `inec_class_reminders`; APNs `apns-expiration` in Unix seconds and default sound.
+
+| Status | `code` | When |
+|---|---|---|
+| 200 | — | `{ status: "sent" \| "partial", recipients, sent, failed, invalidated }`; `status` is `"sent"` only when `failed` is 0 |
+| 400 | `validation_error` | Invalid body, forbidden recipient field on the cookie path, or a bearer request without exactly one of `installation_id` / `fcm_token` |
+| 401 | `unauthorized` | Missing, malformed, wrong or unconfigured bearer; absent, invalid or expired session |
+| 403 | `forbidden` | Valid session whose device is not authorized |
+| 404 | `installation_not_found` | Bearer `installation_id` unknown or inactive, or a session with no active installation |
+| 502 | `push_send_failed` | No recipient could be reached; counts travel under `details` |
+| 503 | `service_unavailable` | `FCM_PROJECT_ID`/`FCM_ENVIRONMENT` absent or FCM credentials unusable |
+
+A definitive FCM `invalid_token` deactivates the matching installation rows (`expires_at = now()`) and counts as `invalidated`; transient and uncertain failures count as `failed` and are never retried by this endpoint. The endpoint writes no durable delivery record and applies no rate limit: the bearer token is a trusted service credential, and the cookie path can only target the caller's own installations.
+
 ## Installation registration contract
 
 `PUT` and `DELETE /api/v1/push/installations/{installation_id}` are the only surfaces that write `push_installations`. Both require the MFA session cookie (`__Host-mfa_sid`) and an authorized device on that session; `device_id` and `serial_number` always come from the session, never from the body.
