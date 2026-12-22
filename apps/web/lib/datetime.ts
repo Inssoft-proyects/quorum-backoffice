@@ -34,6 +34,22 @@ export function formatDateTimeShort(value: DateInput): string {
   });
 }
 
+/** Dense day/month + 24h time (`21/01, 22:00`) in UTC-6, for compact cards. */
+export function formatCompactDateTime(value: DateInput): string {
+  const date = toDate(value);
+  if (!date) return typeof value === 'string' ? value : '—';
+  const parts = new Intl.DateTimeFormat('es-MX', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: APP_TIME_ZONE,
+  }).formatToParts(date);
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')}`;
+}
+
 /** Numeric date (`21/12/2026`) in UTC-6. */
 export function formatDate(value: DateInput): string {
   const date = toDate(value);
