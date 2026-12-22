@@ -304,6 +304,16 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (path === '/api/v1/push/notices') {
+    const page = Number(url.searchParams.get('page') ?? 1);
+    const pageSize = Number(url.searchParams.get('page_size') ?? 20);
+    send(req, res, 200, {
+      items: [{ occurrence_id: 'cosmetic-occ-1', title: 'Recordatorio de clase', course_id: 'CURSO-1', notice_type: 'class_reminder', version: 1, starts_at: nowIso, scheduled_at: nowIso, job_state: 'done', status: 'entregado', recipients: 1, sent: 1, failed: 0, uncertain: 0, skipped: 0, pending: 0, updated_at: nowIso }],
+      page, page_size: pageSize, total: 1, generated_at: nowIso,
+    });
+    return;
+  }
+
   if (path === '/api/v1/audit') {
     const limit = Number(url.searchParams.get('limit') ?? 50);
     const offset = Number(url.searchParams.get('offset') ?? 0);
