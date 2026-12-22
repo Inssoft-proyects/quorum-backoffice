@@ -229,14 +229,15 @@ export function FloatingLabelInput({
     <div className={`w-full ${className}`}>
       <div className="relative pt-[20px]">
         <div
-          className={`relative h-10 rounded-md bg-background transition-[background-color,border-color,box-shadow] duration-150  ${
+          data-invalid={invalid || undefined}
+          className={`floating-label-shell relative h-10 rounded-md border border-control-border bg-background transition-[background-color,border-color,box-shadow] duration-150  ${
             invalid
               ? focused
-                ? 'shadow-[0_1px_2px_rgba(0,0,0,0.10),0_0_0_2px_var(--color-alert-error-text)] '
-                : 'shadow-[0_1px_2px_rgba(0,0,0,0.10),0_0_0_1px_var(--color-alert-error-text)] '
+                ? 'border-alert-error-text '
+                : 'border-alert-error-text '
               : focused
-                ? 'shadow-[0_1px_2px_rgba(0,0,0,0.10),0_0_0_2px_var(--color-primary-500)] '
-                : 'shadow-[0_1px_2px_rgba(0,0,0,0.10),0_0_0_1px_rgba(0,0,0,0.17)] '
+                ? 'border-primary-500 '
+                : 'border-control-border '
           } ${disabled ? 'opacity-55' : ''}`}
         >
           <input
@@ -260,7 +261,7 @@ export function FloatingLabelInput({
             required={required}
             disabled={disabled}
             readOnly={readOnly}
-            placeholder={focused ? (placeholder ?? inputProps?.placeholder) : undefined}
+            placeholder={type === 'datetime-local' || type === 'number' ? undefined : focused ? (placeholder ?? inputProps?.placeholder) : undefined}
             aria-required={required || undefined}
             aria-invalid={invalid || undefined}
             aria-describedby={

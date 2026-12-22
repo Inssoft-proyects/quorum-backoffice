@@ -79,7 +79,7 @@ export function AuditFilters({ countLabel = '(0)' }: Props) {
   }
 
   return (
-    <>
+    <div data-testid="audit-toolbar">
       <div className="inventory-search" role="search" data-testid="audit-filters">
         <span className="inventory-search__icon" aria-hidden />
         <input
@@ -98,10 +98,7 @@ export function AuditFilters({ countLabel = '(0)' }: Props) {
           {countLabel}
         </span>
       </div>
-      <div
-        className="mt-3 grid w-full basis-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
-        data-testid="audit-filters-extra"
-      >
+      <div data-testid="audit-filters-extra">
         <div className="custom-select">
           <label htmlFor="filter-entity-type" className="sr-only">
             Tipo de entidad
@@ -173,6 +170,6 @@ export function AuditFilters({ countLabel = '(0)' }: Props) {
           disabled={isPending}
         />
       </div>
-    </>
+    </div>
   );
 }

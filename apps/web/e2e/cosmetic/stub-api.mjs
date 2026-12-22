@@ -297,6 +297,13 @@ const server = createServer(async (req, res) => {
     return;
   }
 
+  if (path === '/api/v1/mfa/device-requests') {
+    const limit = Number(url.searchParams.get('limit') ?? 50);
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    send(req, res, 200, { total: 0, limit, offset, items: [] });
+    return;
+  }
+
   if (path === '/api/v1/audit') {
     const limit = Number(url.searchParams.get('limit') ?? 50);
     const offset = Number(url.searchParams.get('offset') ?? 0);

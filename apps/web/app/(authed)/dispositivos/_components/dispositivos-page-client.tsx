@@ -234,7 +234,6 @@ export function DispositivosPageClient({ items, userRole, total, search, pending
 
   return (
     <div className="inventory-page">
-      <DispositivosTabs active="inventario" pendingCount={pendingCount} />
       <header className="inventory-header">
         <div className="inventory-header__content">
           <h1>Inventario de dispositivos</h1>
@@ -249,6 +248,8 @@ export function DispositivosPageClient({ items, userRole, total, search, pending
           </div>
         ) : null}
       </header>
+
+      <DispositivosTabs active="inventario" pendingCount={pendingCount} />
 
       <section className="metrics-section" aria-label="Resumen del inventario">
         <div className="metrics-grid">
@@ -315,10 +316,9 @@ export function DispositivosPageClient({ items, userRole, total, search, pending
               {countLabel}
             </span>
           </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-3" data-testid="dispositivos-filters">
-          <DispositivosFilters isPending={isPending} />
+          <div className="flex flex-wrap items-center gap-3" data-testid="dispositivos-filters">
+            <DispositivosFilters isPending={isPending} />
+          </div>
         </div>
 
         <DispositivosTable
