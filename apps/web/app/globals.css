@@ -268,7 +268,7 @@
 
   @media (min-width: 64.01rem) and (max-width: 80rem) {
     .metrics-grid { gap: 0.5rem; }
-    .metric-card { padding-inline: 0.625rem; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); }
+    .metric-card { padding-inline: 0.625rem; }
     .metric-card__percentage { font-size: 0.6875rem; }
   }
 
@@ -305,7 +305,7 @@
     border-radius: var(--radius-md);
     padding: 0.75rem 1rem;
     display: grid;
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'label chip'
       'value ratio'
@@ -373,7 +373,9 @@
     -webkit-line-clamp: 2;
     line-clamp: 2;
     overflow: hidden;
-    overflow-wrap: anywhere;
+    overflow-wrap: normal;
+    word-break: normal;
+    font-size: 0.75rem;
   }
 
   .metric-card__filter-chip {
@@ -3514,16 +3516,22 @@
     flex-wrap: wrap;
     row-gap: 0.5rem;
   }
-  [data-testid='audit-toolbar'] { flex: 1 1 48rem; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-  [data-testid='audit-toolbar'] > .inventory-search { flex: 1 1 12rem; min-width: 12rem; }
-  [data-testid='audit-filters-extra'] { display: flex; flex: 1 1 36rem; flex-wrap: wrap; gap: 0.5rem; margin: 0; }
-  [data-testid='audit-filters-extra'] > * { flex: 1 1 8rem; min-width: 0; }
+  [data-testid='audit-toolbar'] { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: minmax(8rem, 1fr) 7rem 9.5rem 8rem 9.5rem 9.5rem; align-items: center; gap: 0.5rem; }
+  [data-testid='audit-toolbar'] > .inventory-search { min-width: 0; width: auto; }
+  [data-testid='audit-toolbar'] .inventory-search__input { min-width: 0; }
+  [data-testid='audit-filters-extra'] { display: contents; }
   [data-testid='audit-filters-extra'] .relative { padding-top: 0; }
   [data-testid='audit-filters-extra'] .relative > div { height: 2.5rem; }
   [data-testid='audit-filters-extra'] .relative > label { top: 0.75rem; }
+  @media (max-width: 63.99rem) {
+    [data-testid='audit-toolbar'] { display: flex; flex-wrap: wrap; align-items: center; }
+    [data-testid='audit-toolbar'] > .inventory-search { flex: 1 1 14rem; }
+    [data-testid='audit-filters-extra'] { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 0.5rem; }
+    [data-testid='audit-filters-extra'] > * { flex: 1 1 8rem; min-width: 0; }
+  }
   [data-testid='dispositivos-filters'] { margin: 0; flex: 0 0 auto; }
   .inventory-section__header > .inventory-search { flex: 1 1 16rem; }
-  .metric-card__percentage { justify-self: end; text-align: right; }
+  .metric-card__percentage { justify-self: end; text-align: right; white-space: nowrap; font-size: 0.6875rem; }
 
   .floating-label-shell:focus-within { border-color: var(--color-primary-500); box-shadow: 0 0 0 1px var(--color-primary-500); }
   .floating-label-shell[data-invalid='true']:focus-within { border-color: var(--color-alert-error-text); box-shadow: 0 0 0 1px var(--color-alert-error-text); }

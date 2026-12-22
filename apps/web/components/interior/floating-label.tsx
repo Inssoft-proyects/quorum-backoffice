@@ -214,6 +214,13 @@ export function FloatingLabelInput({
     disabled,
   });
 
+  // Native pickers (datetime-local, date, time…) paint their own phantom
+  // placeholder inside the control, so the label must stay raised at rest or
+  // the two texts overlap.
+  const nativePicker =
+    type === 'datetime-local' || type === 'date' || type === 'time' || type === 'month' || type === 'week';
+  const shownRaised = raised || nativePicker;
+
   const move = reduced || instant ? INSTANT : LIFT;
 
   const attach = useCallback(
@@ -261,7 +268,7 @@ export function FloatingLabelInput({
             required={required}
             disabled={disabled}
             readOnly={readOnly}
-            placeholder={type === 'datetime-local' || type === 'number' ? undefined : focused ? (placeholder ?? inputProps?.placeholder) : undefined}
+            placeholder={nativePicker || type === 'number' ? undefined : focused ? (placeholder ?? inputProps?.placeholder) : undefined}
             aria-required={required || undefined}
             aria-invalid={invalid || undefined}
             aria-describedby={
@@ -288,16 +295,16 @@ export function FloatingLabelInput({
           htmlFor={fieldId}
           initial={false}
           animate={{
-            y: raised ? RAISE : 0,
-            x: raised ? SLIDE : 0,
-            scale: raised ? SHRINK : 1,
+            y: shownRaised ? RAISE : 0,
+            x: shownRaised ? SLIDE : 0,
+            scale: shownRaised ? SHRINK : 1,
           }}
           transition={move}
           style={{ originX: 0, originY: 0, willChange: 'transform' }}
           className={`absolute left-3 top-[32px] block cursor-text select-none text-[13px] leading-[16px] ${
             invalid
               ? 'text-alert-error-text '
-              : raised
+              : shownRaised
                 ? 'text-text-muted-bold '
                 : 'text-text-muted '
           }`}
