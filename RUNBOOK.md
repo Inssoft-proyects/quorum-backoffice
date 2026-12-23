@@ -269,10 +269,10 @@ y `rollout restart`.
 - Copiar el `dist` dentro del pod (`kubectl cp` a `/opt/qb`) no funciona: el
   contenedor no tiene permiso de escritura.
 
-### Timezone and reminder cadence (Mountain Time / 60 s)
+### Timezone and reminder cadence (UTC-6 / 60 s)
 
 - **Storage and transport are UTC**: Canvas returns UTC, the database uses `timestamptz`, and APIs exchange ISO-8601 `Z` timestamps. Comparisons (`inicio − 10 min`, `scheduled_at <= now()`) are absolute instants and never depend on a timezone.
-- **Human-facing times use the Canvas Mountain Time profile (`America/Denver`)**: the Canvas "Mountain Time (US & Canada)" user profile is the reference the BackOffice mirrors so calendar events and their notices render with the same wall time as Canvas. `America/Denver` is MST (UTC-7) in winter and MDT (UTC-6) in summer, matching that Canvas profile. The BackOffice web pins that zone explicitly in `apps/web/lib/datetime.ts` (`APP_TIME_ZONE`) for every date/time it renders, independent of the browser or server timezone. Operational conversations and examples use this Mountain Time zone as well.
+- **Human-facing times are UTC-6 (`America/Mexico_City`)**: Mexico no longer observes daylight saving time, so Mexico City is UTC-6 year-round. The BackOffice web pins that zone explicitly in `apps/web/lib/datetime.ts` (`APP_TIME_ZONE`) for every date/time it renders, independent of the browser or server timezone. Canvas user profiles used to create or edit calendar events must also be set to `Mexico City` so captured wall times and reminder instants agree. Operational conversations and examples use UTC-6 as well.
 - **Canvas → portal sync**: the Kubernetes CronJob `canvas-courses-sync` (namespace `quorum-media`) runs every minute (`* * * * *`); a session created in Canvas becomes visible to the portal/BackOffice within about one minute.
 - **BackOffice planner**: `PushSchedulerService` reconciles and processes due jobs every 60 s (`PUSH_SCHEDULER_POLL_INTERVAL_SECONDS=60`, pinned in the `quorum-backoffice-api-config` ConfigMap).
 - **Reminder rule (unchanged)**: a `class_reminder` job is created at `start − 10 min` only when, at reconcile time, `start − now >= 10 min`. Sessions confirmed with fewer than 10 minutes remaining get no reminder for that version. With the one-minute sync, a session created with roughly 11–12 minutes of anticipation is reminded; the job is dispatched within the following 60 s tick.

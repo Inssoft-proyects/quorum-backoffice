@@ -6,30 +6,28 @@ import {
   formatTime,
 } from '../../lib/datetime';
 
-// A UTC instant at 20:30Z is 13:30 in Mountain Time (America/Denver, MST
-// UTC-7 in December), the zone of the Canvas "Mountain Time (US & Canada)"
-// profile the BackOffice now mirrors.
+// A UTC instant at 20:30Z is 14:30 in Mexico City (UTC-6, no DST).
 const INSTANT = '2026-12-21T20:30:00.000Z';
 
-describe('BackOffice date formatting (Mountain Time US & Canada / America/Denver)', () => {
-  it('renders date-time in Mountain Time regardless of the runtime timezone', () => {
-    // UTC would render 21/12/26, 8:30:00 p.m.; Mountain Time is 1:30 p.m.
-    expect(formatDateTimeShort(INSTANT)).toBe('21/12/26, 1:30:00 p.m.');
+describe('BackOffice date formatting (America/Mexico_City, UTC-6)', () => {
+  it('renders date-time in UTC-6 regardless of the runtime timezone', () => {
+    // UTC would render 21/12/26, 8:30:00 p.m.; Mexico City is 2:30 p.m.
+    expect(formatDateTimeShort(INSTANT)).toBe('21/12/26, 2:30:00 p.m.');
   });
 
-  it('renders the default numeric date-time in Mountain Time', () => {
-    expect(formatDateTime(INSTANT)).toBe('21/12/2026, 1:30:00 p.m.');
+  it('renders the default numeric date-time in UTC-6', () => {
+    expect(formatDateTime(INSTANT)).toBe('21/12/2026, 2:30:00 p.m.');
   });
 
-  it('renders dates in Mountain Time across the UTC day boundary', () => {
-    // 02:00Z on the 22nd is still 19:00 on the 21st in Mountain Time (07:00 p.m.).
+  it('renders dates in UTC-6 across the UTC day boundary', () => {
+    // 02:00Z on the 22nd is still 20:00 on the 21st in Mexico City (08:00 p.m.).
     expect(formatDate('2026-12-22T02:00:00.000Z')).toBe('21/12/2026');
     expect(formatShortDate('2026-12-22T02:00:00.000Z')).toBe('21 dic 2026');
-    expect(formatTime('2026-12-22T02:00:00.000Z')).toBe('07:00 p.m.');
+    expect(formatTime('2026-12-22T02:00:00.000Z')).toBe('08:00 p.m.');
   });
 
-  it('follows the Mountain Time daylight-saving offset used by Canvas', () => {
-    // 18:00Z in July is 12:00 MDT (UTC-6) in America/Denver.
+  it('keeps UTC-6 all year because Mexico does not observe daylight saving time', () => {
+    // 18:00Z in July is 12:00 CST (UTC-6) in America/Mexico_City.
     expect(formatTime('2026-07-01T18:00:00.000Z')).toBe('12:00 p.m.');
   });
 
