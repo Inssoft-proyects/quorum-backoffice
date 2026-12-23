@@ -1,9 +1,9 @@
 import type pg from 'pg';
-import type { NoticeType } from '../lib/fcm-client';
+import type { PushNoticeType } from '../lib/push-notice-types';
 import type { PushNotice, PushRecipient } from '../services/push-notice-sink';
 
 type Db = pg.Pool | pg.PoolClient;
-export interface DeliveryKey { environment: string; installationId: string; occurrenceId: string; noticeType: NoticeType; version: number }
+export interface DeliveryKey { environment: string; installationId: string; occurrenceId: string; noticeType: PushNoticeType; version: number }
 export interface RetryDelivery { key: DeliveryKey; notice: PushNotice; recipient: PushRecipient; attempts: number }
 export class PgPushDeliveriesRepo {
   constructor(private readonly db: Db) {}
@@ -26,7 +26,7 @@ export class PgPushDeliveriesRepo {
     await this.db.query(`UPDATE push_deliveries SET outcome='uncertain',completed_at=$1,next_attempt_at=NULL
         WHERE outcome='sending' AND attempted_at < $1::timestamptz - interval '15 minutes'`, [now]);
     const result = await this.db.query<{
-      environment: string; installation_id: string; occurrence_id: string; notice_type: NoticeType; version: number; attempts: number;
+      environment: string; installation_id: string; occurrence_id: string; notice_type: PushNoticeType; version: number; attempts: number;
       course_id: string; starts_at: Date; previous_starts_at: Date | null; scheduled_at: Date; project_id: string;
       canvas_user_id: number; fcm_token: string; platform: 'android' | 'ios'; session_id: string; device_id: number; session_expires_at: Date;
     }>(`WITH due AS (

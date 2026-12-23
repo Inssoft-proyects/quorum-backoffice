@@ -97,6 +97,22 @@ describeDisposable('push planner integration (isolated schema on disposable Post
       "SELECT notice_type FROM push_reminder_jobs WHERE occurrence_id='lifecycle' ORDER BY notice_type",
     );
     expect(created.rows.map((row) => row.notice_type)).toEqual(['class_created', 'class_reminder']);
+
+    await occurrences.reconcile([], scope, now);
+    const jobs = await pool.query<{ notice_type: string; version: number; state: string }>(
+      "SELECT notice_type,version,state FROM push_reminder_jobs WHERE occurrence_id='lifecycle' ORDER BY notice_type,version",
+    );
+    expect(jobs.rows).toEqual([
+      { notice_type: 'class_created', version: 1, state: 'invalidated' },
+      { notice_type: 'class_deleted', version: 2, state: 'pending' },
+      { notice_type: 'class_reminder', version: 1, state: 'invalidated' },
+    ]);
+    const occurrence = await pool.query<{ status: string; version: number; previous_starts_at: Date | null }>(
+      "SELECT status,version,previous_starts_at FROM push_occurrences WHERE occurrence_id='lifecycle'",
+    );
+    expect(occurrence.rows).toEqual([{ status: 'cancelled', version: 2, previous_starts_at: future }]);
+
+    // A repeated empty snapshot must not duplicate the deletion notice.
     await occurrences.reconcile([], scope, now);
     const deleted = await pool.query<{ notice_type: string; state: string }>(
       "SELECT notice_type,state FROM push_reminder_jobs WHERE occurrence_id='lifecycle' AND notice_type='class_deleted'",
@@ -170,6 +186,8 @@ describeDisposable('push planner integration (isolated schema on disposable Post
   });
 
   it('marks a due job failed when the sink reports a recipient failure', async () => {
+    // Start in the past so the newly observed occurrence plans no class_created job
+    // and this test isolates the manually seeded due reminders.
     const start = new Date(now.getTime() - 5 * 60_000);
     await occurrences.reconcile([makeOccurrence('failed-job', start), makeOccurrence('succeeded-job', start)], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
     await pool.query(`INSERT INTO push_reminder_jobs (occurrence_id,course_id,version,notice_type,starts_at,scheduled_at,state)
@@ -209,6 +227,8 @@ describeDisposable('push planner integration (isolated schema on disposable Post
   });
 
   it('dispatches only audience members with active installations, valid sessions, and authorized devices', async () => {
+    // Start in the past so creation notices are not planned for these fixtures and
+    // only the manually seeded reminder jobs drive the dispatch assertions.
     const start = new Date(now.getTime() - 5 * 60_000);
     const occurrence = makeOccurrence('due', start);
     await occurrences.reconcile([occurrence], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);

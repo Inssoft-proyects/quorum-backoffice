@@ -56,6 +56,7 @@ import { PgPushDeliveriesRepo } from './repositories/pg-push-deliveries';
 import { PortalPushSource } from './services/portal-push-source';
 import { PushSchedulerService } from './services/push-scheduler-service';
 import { createPushDispatchService } from './services/push-dispatch-service';
+import { isCancellationNotice } from './lib/push-notice-types';
 import type { PushNotice, PushRecipient } from './services/push-notice-sink';
 
 declare module 'fastify' {
@@ -194,6 +195,7 @@ export async function buildApp(overrides?: {
     deliveries: new PgPushDeliveriesRepo(app.pg as never),
     concurrency: config.PUSH_SENDER_CONCURRENCY,
     revalidate: async (notice: PushNotice, recipient: PushRecipient): Promise<boolean> => {
+      const expectedOccurrenceStatus = isCancellationNotice(notice.noticeType) ? 'cancelled' : 'confirmed';
       const current = await app.pg.query<{ valid: boolean }>(
         `SELECT EXISTS (
            SELECT 1 FROM push_occurrences o
@@ -201,11 +203,11 @@ export async function buildApp(overrides?: {
            JOIN sessions s ON s.id=p.session_id AND s.id=$4 AND s.device_id=p.device_id AND s.expires_at > now() AND s.kind='student'
            JOIN dispositivos d ON d.id=p.device_id AND d.id=s.device_id AND d.status='active' AND d.revoked_at IS NULL
           WHERE o.occurrence_id=$5 AND o.course_id=$6 AND o.version=$7
-            AND o.status=CASE WHEN $8 IN ('class_cancelled','class_deleted') THEN 'cancelled' ELSE 'confirmed' END
+            AND o.status=$8
             AND p.expires_at > now()
          ) AS valid`,
         [recipient.installationId, recipient.canvasUserId, recipient.fcmToken, recipient.sessionId,
-          notice.occurrenceId, notice.courseId, notice.version, notice.noticeType],
+          notice.occurrenceId, notice.courseId, notice.version, expectedOccurrenceStatus],
       );
       if (!current.rows[0]?.valid) return false;
       const audience = await pushSource.getAudiences(notice.courseId, notice.occurrenceId);

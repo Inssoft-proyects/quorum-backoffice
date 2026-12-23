@@ -1,13 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { PUSH_NOTICE_TYPES } from '../lib/push-notice-types';
 import { requireRole } from '../plugins/rbac';
 import { AppError } from '../lib/errors';
 import { AppErrorEnvelope } from '../plugins/swagger';
 import { PgPushNoticesAdminRepo } from '../repositories/pg-push-notices-admin';
 import { PushNoticesAdminService } from '../services/push-notices-admin-service';
 
-const Query = z.object({ status: z.enum(['cancelado','por_entregar','no_entregado','entregado','parcial','sin_destinatarios']).optional(), notice_type: z.enum(['class_created','class_reminder','class_rescheduled','class_cancelled','class_deleted']).optional(), from: z.string().date().optional(), to: z.string().date().optional(), search: z.string().trim().max(200).optional(), page: z.coerce.number().int().positive().default(1), page_size: z.coerce.number().int().positive().max(100).default(20) });
-const DeliveriesQuery = z.object({ notice_type: z.enum(['class_created','class_reminder','class_rescheduled','class_cancelled','class_deleted']), version: z.coerce.number().int().positive() });
+const NoticeType = z.enum(PUSH_NOTICE_TYPES);
+const Query = z.object({ status: z.enum(['cancelado','por_entregar','no_entregado','entregado','parcial','sin_destinatarios']).optional(), notice_type: NoticeType.optional(), from: z.string().date().optional(), to: z.string().date().optional(), search: z.string().trim().max(200).optional(), page: z.coerce.number().int().positive().default(1), page_size: z.coerce.number().int().positive().max(100).default(20) });
+const DeliveriesQuery = z.object({ notice_type: NoticeType, version: z.coerce.number().int().positive() });
 const ItemSchema = z.object({ occurrence_id:z.string(),title:z.string(),course_id:z.string(),notice_type:z.string(),version:z.number(),starts_at:z.string(),scheduled_at:z.string(),job_state:z.enum(['pending','done','failed','invalidated']),status:z.string(),recipients:z.number(),sent:z.number(),failed:z.number(),uncertain:z.number(),skipped:z.number(),pending:z.number(),updated_at:z.string() });
 const ListSchema = z.object({items:z.array(ItemSchema),page:z.number(),page_size:z.number(),total:z.number(),generated_at:z.string()});
 const DeliverySchema = z.object({installation_id:z.string(),canvas_user_id:z.number().nullable(),student_name:z.string().nullable(),matricula:z.string().nullable(),outcome:z.string(),attempts:z.number(),response_outcome:z.string().nullable(),attempted_at:z.string().nullable(),completed_at:z.string().nullable(),next_attempt_at:z.string().nullable()});

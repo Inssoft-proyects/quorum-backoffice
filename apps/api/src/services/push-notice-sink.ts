@@ -1,8 +1,10 @@
+import type { PushNoticeType } from '../lib/push-notice-types';
+
 export interface PushNotice {
   occurrenceId: string;
   courseId: string;
   version: number;
-  noticeType: 'class_created' | 'class_reminder' | 'class_rescheduled' | 'class_cancelled' | 'class_deleted';
+  noticeType: PushNoticeType;
   startsAt: Date;
   previousStartsAt: Date | null;
   scheduledAt: Date;

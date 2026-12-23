@@ -59,7 +59,7 @@ function runHarness(): any {
       { occurrence_id: 'acceptance-unresolved', notice_type: 'class_reminder', state: expect.stringMatching(/^(done|failed|invalidated)$/) },
     ]));
 
-    const message = result.firstMessage;
+    const message = result.firstReminderMessage;
     expect(Object.values(message.data).every((value) => typeof value === 'string')).toBe(true);
     expect(message.android.notification.channel_id).toBe('inec_class_reminders');
     expect(message.android.ttl).toMatch(/^\d+s$/);

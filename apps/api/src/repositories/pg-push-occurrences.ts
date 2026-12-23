@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import type { PushOccurrence } from '../services/portal-push-source';
-import { planOccurrence, type PlannedNotice } from '../services/push-schedule-rules';
+import { isCancellationNotice } from '../lib/push-notice-types';
+import { planDeletedOccurrence, planOccurrence, type PlannedNotice } from '../services/push-schedule-rules';
 import type { PushDispatchResult, PushNotice } from '../services/push-notice-sink';
 
 interface PushDb {
@@ -38,7 +39,7 @@ export class PgPushOccurrencesRepo {
         }
 
         await client.query("UPDATE push_reminder_jobs SET state='invalidated',updated_at=$2 WHERE occurrence_id=$1 AND state='pending'", [item.occurrence_id, now]);
-        const notices = planOccurrence({ status: item.status, startsAt: new Date(item.starts_at), previousStartsAt: previous, now, isNew: !old });
+        const notices = planOccurrence({ status: item.status, startsAt: new Date(item.starts_at), previousStartsAt: previous, now, firstSeen: !old });
         await this.insertNotices(client, item.occurrence_id, item.course_id, item.version, new Date(item.starts_at), notices);
       }
 
@@ -54,7 +55,7 @@ export class PgPushOccurrencesRepo {
         const version = row.version + 1;
         await client.query("UPDATE push_occurrences SET status='cancelled',previous_starts_at=starts_at,version=$2,last_seen=$3 WHERE occurrence_id=$1", [row.occurrence_id, version, now]);
         await client.query("UPDATE push_reminder_jobs SET state='invalidated',updated_at=$2 WHERE occurrence_id=$1 AND state='pending'", [row.occurrence_id, now]);
-        const notices = planOccurrence({ status: 'cancelled', startsAt, previousStartsAt: startsAt, now, deleted: true });
+        const notices = planDeletedOccurrence({ startsAt, now });
         await this.insertNotices(client, row.occurrence_id, row.course_id, version, startsAt, notices);
       }
     });
@@ -74,8 +75,8 @@ export class PgPushOccurrencesRepo {
 
       const dispatchable: Array<{ row: DueJob; notice: PushNotice }> = [];
       for (const row of due.rows) {
-        const expectsCancelled = row.noticeType === 'class_cancelled' || row.noticeType === 'class_deleted';
-        const validState = row.version === row.currentVersion && (expectsCancelled ? row.status === 'cancelled' : row.status === 'confirmed');
+        const validState = row.version === row.currentVersion
+          && (isCancellationNotice(row.noticeType) ? row.status === 'cancelled' : row.status === 'confirmed');
         if (!validState) {
           await client.query("UPDATE push_reminder_jobs SET state='invalidated',updated_at=$2 WHERE id=$1", [row.id, now]);
           continue;

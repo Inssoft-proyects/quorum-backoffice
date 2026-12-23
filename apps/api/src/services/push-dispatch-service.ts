@@ -1,4 +1,5 @@
 import { buildPushMessage, FcmClient } from '../lib/fcm-client';
+import { isCancellationNotice } from '../lib/push-notice-types';
 import type { DeliveryKey, PgPushDeliveriesRepo, RetryDelivery } from '../repositories/pg-push-deliveries';
 import type { PushDispatchResult, PushNotice, PushNoticeSink, PushRecipient } from './push-notice-sink';
 
@@ -56,7 +57,7 @@ export function createPushDispatchService(deps: PushDispatchDeps): PushRetrySink
       result.failed++;
       return;
     }
-    const startsAt = notice.noticeType === 'class_cancelled' || notice.noticeType === 'class_deleted' ? notice.previousStartsAt : notice.startsAt;
+    const startsAt = isCancellationNotice(notice.noticeType) ? notice.previousStartsAt : notice.startsAt;
     if (!startsAt) {
       await deps.deliveries.finishDelivery(key, 'stale');
       result.skipped++;

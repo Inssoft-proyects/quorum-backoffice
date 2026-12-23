@@ -41,7 +41,7 @@ export interface PushE2ESummary {
   recipientsSent: number;
   messagesReceivedByStub: number;
   excludedCounts: Record<string, number>;
-  firstMessage: StubMessage;
+  firstReminderMessage: StubMessage;
   deliveries: Array<Record<string, unknown>>;
   jobs: Array<{ occurrence_id: string; notice_type: string; state: string }>;
   wallTimeMs: number;
@@ -192,13 +192,12 @@ export async function runPushE2E(): Promise<PushE2ESummary> {
     const unresolvedAudience = await unresolvedAudienceResponse.json() as { restriction: string; unresolved_restriction: boolean; eligible: Array<{ canvas_user_id: string }> };
     const courseAudience = await courseAudienceResponse.json() as { eligible: Array<{ canvas_user_id: string }> };
 
-    // Real app lifecycle creates both due reminder jobs.
+    // Real app lifecycle creates the creation and reminder jobs for both seeded occurrences.
     try {
-      await waitFor(async () => messages.length >= 1);
-      // Let the same real scheduler process both due notices before reading the durable results.
+      // Wait until the scheduler has made all four durable jobs terminal so the reads below are stable.
       await waitFor(async () => {
-        const rows = await backPool.query<{ state: string }>(`SELECT state FROM push_reminder_jobs WHERE occurrence_id='acceptance-section' AND notice_type='class_reminder'`);
-        return rows.rows[0]?.state === 'done';
+        const rows = await backPool.query<{ state: string }>(`SELECT state FROM push_reminder_jobs WHERE occurrence_id IN ('acceptance-section','acceptance-unresolved')`);
+        return rows.rows.length === 4 && rows.rows.every((row) => ['done','failed','invalidated'].includes(row.state));
       });
     } catch (error) {
       const jobs = (await backPool.query(`SELECT occurrence_id,state,scheduled_at FROM push_reminder_jobs ORDER BY occurrence_id`)).rows;
@@ -221,7 +220,7 @@ export async function runPushE2E(): Promise<PushE2ESummary> {
         unresolved_restriction: Number(unresolvedAudience.unresolved_restriction && unresolvedAudience.eligible.length === 0),
         outside_section: Number(courseAudience.eligible.some((student) => student.canvas_user_id === String(USER_OUTSIDE)) && !deliveries.some((row) => row.installation_id === 'abcdefghijklmnopqrstuvABCDEFGHIJ')),
       },
-      firstMessage: (messages.find((entry) => entry.message?.data?.type === 'class_reminder') ?? messages[0])?.message,
+      firstReminderMessage: (messages.find((entry) => entry.message?.data?.type === 'class_reminder') ?? messages[0])?.message,
       audiences: { section: sectionAudience, unresolved: unresolvedAudience },
       deliveries,
       jobs: jobs.rows,
