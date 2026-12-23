@@ -513,9 +513,11 @@ paths:
         - schema:
             type: string
             enum:
+              - class_created
               - class_reminder
               - class_rescheduled
               - class_cancelled
+              - class_deleted
           in: query
           name: notice_type
           required: false
@@ -664,9 +666,11 @@ paths:
         - schema:
             type: string
             enum:
+              - class_created
               - class_reminder
               - class_rescheduled
               - class_cancelled
+              - class_deleted
           in: query
           name: notice_type
           required: true

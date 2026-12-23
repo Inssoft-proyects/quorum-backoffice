@@ -39,9 +39,9 @@ function runHarness(): any {
     const result = runHarness();
 
     expect(result.recipientsEligible).toBe(1);
-    expect(result.recipientsSent).toBe(1);
-    expect(result.messagesReceivedByStub).toBe(1);
-    expect(result.messagesReceivedByStub).toBe(result.audiences.section.eligible.length);
+    expect(result.recipientsSent).toBe(2);
+    expect(result.messagesReceivedByStub).toBe(2);
+    expect(result.messagesReceivedByStub).toBe(result.audiences.section.eligible.length * 2);
     expect(result.audiences.section.restriction).toBe('section');
     expect(result.audiences.section.unresolved_restriction).toBe(false);
     // The portal reports canvas_user_id as a string because it is a BIGINT.
@@ -50,11 +50,13 @@ function runHarness(): any {
     expect(result.audiences.unresolved.unresolved_restriction).toBe(true);
     expect(result.audiences.unresolved.eligible).toEqual([]);
     expect(result.excludedCounts).toEqual({ unresolved_restriction: 1, outside_section: 1 });
-    expect(result.messagesReceivedByStub).toBe(result.audiences.unresolved.eligible.length + 1);
-    expect(result.jobs).toHaveLength(2);
+    expect(result.messagesReceivedByStub).toBe(result.audiences.unresolved.eligible.length + 2);
+    expect(result.jobs).toHaveLength(4);
     expect(result.jobs).toEqual(expect.arrayContaining([
-      { occurrence_id: 'acceptance-section', state: 'done' },
-      { occurrence_id: 'acceptance-unresolved', state: expect.stringMatching(/^(done|failed|invalidated)$/) },
+      { occurrence_id: 'acceptance-section', notice_type: 'class_created', state: 'done' },
+      { occurrence_id: 'acceptance-section', notice_type: 'class_reminder', state: 'done' },
+      { occurrence_id: 'acceptance-unresolved', notice_type: 'class_created', state: expect.stringMatching(/^(done|failed|invalidated)$/) },
+      { occurrence_id: 'acceptance-unresolved', notice_type: 'class_reminder', state: expect.stringMatching(/^(done|failed|invalidated)$/) },
     ]));
 
     const message = result.firstMessage;
@@ -67,16 +69,24 @@ function runHarness(): any {
     expect(serialized).not.toMatch(/Push E2E Student|Excluded Student|Unresolved Student|push-e2e@example\.invalid|excluded@example\.invalid|unresolved@example\.invalid|@example\.invalid|700001|700002|700003|matricula|qr|conference|credential/i);
     expect(['Tu clase comienza pronto', 'Tu clase comienza en 10 minutos.']).toContain(message.notification.body);
 
-    expect(result.deliveries).toHaveLength(1);
-    expect(result.deliveries).toEqual([
+    expect(result.deliveries).toHaveLength(2);
+    expect(result.deliveries).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        environment: 'acceptance',
+        notice_type: 'class_created',
+        outcome: 'sent',
+        occurrence_id: 'acceptance-section',
+        installation_id: expect.any(String),
+        version: 1,
+      }),
       expect.objectContaining({
         environment: 'acceptance',
         notice_type: 'class_reminder',
         outcome: 'sent',
-        occurrence_id: expect.any(String),
+        occurrence_id: 'acceptance-section',
         installation_id: expect.any(String),
         version: 1,
       }),
-    ]);
+    ]));
   });
 });

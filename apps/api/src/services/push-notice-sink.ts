@@ -2,7 +2,7 @@ export interface PushNotice {
   occurrenceId: string;
   courseId: string;
   version: number;
-  noticeType: 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
+  noticeType: 'class_created' | 'class_reminder' | 'class_rescheduled' | 'class_cancelled' | 'class_deleted';
   startsAt: Date;
   previousStartsAt: Date | null;
   scheduledAt: Date;

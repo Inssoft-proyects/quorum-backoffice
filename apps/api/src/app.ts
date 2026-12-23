@@ -201,7 +201,7 @@ export async function buildApp(overrides?: {
            JOIN sessions s ON s.id=p.session_id AND s.id=$4 AND s.device_id=p.device_id AND s.expires_at > now() AND s.kind='student'
            JOIN dispositivos d ON d.id=p.device_id AND d.id=s.device_id AND d.status='active' AND d.revoked_at IS NULL
           WHERE o.occurrence_id=$5 AND o.course_id=$6 AND o.version=$7
-            AND o.status=CASE WHEN $8='class_cancelled' THEN 'cancelled' ELSE 'confirmed' END
+            AND o.status=CASE WHEN $8 IN ('class_cancelled','class_deleted') THEN 'cancelled' ELSE 'confirmed' END
             AND p.expires_at > now()
          ) AS valid`,
         [recipient.installationId, recipient.canvasUserId, recipient.fcmToken, recipient.sessionId,

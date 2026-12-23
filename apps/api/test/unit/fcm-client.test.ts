@@ -40,6 +40,12 @@ describe('FCM message contract', () => {
     expect(buildPushMessage({ type: 'class_reminder', startsAt: new Date('2026-06-01T10:05:00Z'), validUntil: new Date('2026-06-01T10:05:00Z'), now, late: true }).notification.body).toBe('Tu clase comienza pronto');
     expect(buildPushMessage({ type: 'class_rescheduled', startsAt: new Date('2026-06-01T11:00:00Z'), validUntil: new Date('2026-06-02T10:00:00Z'), now, late: false }).notification.body).toBe('Cambió el horario de una clase. Consulta el calendario');
     expect(buildPushMessage({ type: 'class_cancelled', startsAt: new Date('2026-06-01T09:00:00Z'), validUntil: new Date('2026-06-02T10:00:00Z'), now, late: false }).notification.body).toBe('Se canceló una clase. Consulta el calendario');
+    const created = buildPushMessage({ type: 'class_created', startsAt: new Date('2026-06-01T11:00:00Z'), validUntil: new Date('2026-06-02T10:00:00Z'), now, late: false });
+    expect(created.notification).toEqual({ title: 'Aviso de clase', body: 'Se creó una nueva clase. Consulta el calendario' });
+    expect(created.data).toMatchObject({ type: 'class_created', starts_at: '2026-06-01T11:00:00.000Z' });
+    const deleted = buildPushMessage({ type: 'class_deleted', startsAt: new Date('2026-06-01T11:00:00Z'), validUntil: new Date('2026-06-02T10:00:00Z'), now, late: false });
+    expect(deleted.notification).toEqual({ title: 'Aviso de clase', body: 'Se eliminó una clase. Consulta el calendario' });
+    expect(deleted.data).toMatchObject({ type: 'class_deleted', starts_at: '2026-06-01T11:00:00.000Z' });
   });
   it('classifies definitive invalid-token errors separately', () => {
     expect(classifyFcmFailure(404, { error: { details: [{ errorCode: 'UNREGISTERED' }] } })).toBe('invalid_token');

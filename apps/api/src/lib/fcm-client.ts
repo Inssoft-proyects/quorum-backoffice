@@ -1,12 +1,16 @@
 import { createHash, createSign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-export type NoticeType = 'class_reminder' | 'class_rescheduled' | 'class_cancelled';
+export type NoticeType = 'class_created' | 'class_reminder' | 'class_rescheduled' | 'class_cancelled' | 'class_deleted';
 export interface PushMessage { notification: { title: string; body: string }; data: Record<string, string>; android: { ttl: string; priority: 'high'; notification: { channel_id: string } }; apns: { headers: Record<string, string>; payload: { aps: { sound: string } } } }
 export type FcmFailureKind = 'invalid_token' | 'transient' | 'configuration' | 'uncertain';
 export function buildPushMessage(input: { type: NoticeType; startsAt: Date; validUntil: Date; now: Date; late: boolean; title?: string | null; occurrenceId?: string }): PushMessage {
   const ttl = Math.max(0, Math.floor((input.validUntil.getTime() - input.now.getTime()) / 1000));
-  const body = input.type === 'class_reminder' ? (input.late ? 'Tu clase comienza pronto' : 'Tu clase comienza en 10 minutos.') : input.type === 'class_rescheduled' ? 'Cambió el horario de una clase. Consulta el calendario' : 'Se canceló una clase. Consulta el calendario';
+  const body = input.type === 'class_reminder' ? (input.late ? 'Tu clase comienza pronto' : 'Tu clase comienza en 10 minutos.')
+    : input.type === 'class_rescheduled' ? 'Cambió el horario de una clase. Consulta el calendario'
+    : input.type === 'class_created' ? 'Se creó una nueva clase. Consulta el calendario'
+    : input.type === 'class_deleted' ? 'Se eliminó una clase. Consulta el calendario'
+    : 'Se canceló una clase. Consulta el calendario';
   const rawTitle = typeof input.title === 'string' ? input.title.trim().slice(0, 120) : '';
   const eventTitle = rawTitle.length > 0 ? rawTitle : null;
   const genericTitle = input.type === 'class_reminder' ? 'Recordatorio de clase' : 'Aviso de clase';

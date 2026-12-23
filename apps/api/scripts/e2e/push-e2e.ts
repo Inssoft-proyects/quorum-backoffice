@@ -43,7 +43,7 @@ export interface PushE2ESummary {
   excludedCounts: Record<string, number>;
   firstMessage: StubMessage;
   deliveries: Array<Record<string, unknown>>;
-  jobs: Array<{ occurrence_id: string; state: string }>;
+  jobs: Array<{ occurrence_id: string; notice_type: string; state: string }>;
   wallTimeMs: number;
 }
 
@@ -197,7 +197,7 @@ export async function runPushE2E(): Promise<PushE2ESummary> {
       await waitFor(async () => messages.length >= 1);
       // Let the same real scheduler process both due notices before reading the durable results.
       await waitFor(async () => {
-        const rows = await backPool.query<{ state: string }>(`SELECT state FROM push_reminder_jobs WHERE occurrence_id='acceptance-unresolved'`);
+        const rows = await backPool.query<{ state: string }>(`SELECT state FROM push_reminder_jobs WHERE occurrence_id='acceptance-section' AND notice_type='class_reminder'`);
         return rows.rows[0]?.state === 'done';
       });
     } catch (error) {
@@ -206,11 +206,11 @@ export async function runPushE2E(): Promise<PushE2ESummary> {
       throw new Error(`scheduler delivery timeout; jobs=${JSON.stringify(jobs)} deliveries=${JSON.stringify(sends)} messages=${messages.length}; ${error instanceof Error ? error.message : 'unknown'}`);
     }
     const deliveries = (await backPool.query(`SELECT environment,installation_id,occurrence_id,notice_type,version,outcome FROM push_deliveries ORDER BY occurrence_id`)).rows;
-    const jobs = await backPool.query<{ occurrence_id: string; state: string }>(`SELECT occurrence_id,state FROM push_reminder_jobs WHERE occurrence_id IN ('acceptance-section','acceptance-unresolved') ORDER BY occurrence_id`);
-    if (jobs.rows.length !== 2 || jobs.rows.some((row) => !['done','failed','invalidated'].includes(row.state))) throw new Error(`expected both durable jobs terminal; jobs=${JSON.stringify(jobs.rows)}`);
-    if (jobs.rows.find((row) => row.occurrence_id === 'acceptance-section')?.state !== 'done') throw new Error('section notice job did not complete');
-    if (deliveries.length !== 1 || deliveries[0]?.occurrence_id !== 'acceptance-section') throw new Error(`unexpected durable deliveries=${JSON.stringify(deliveries)}`);
-    if (messages.length !== sectionAudience.eligible.length || unresolvedAudience.eligible.length !== 0 || !unresolvedAudience.unresolved_restriction) throw new Error('source audience and FCM message counts did not agree');
+    const jobs = await backPool.query<{ occurrence_id: string; notice_type: string; state: string }>(`SELECT occurrence_id,notice_type,state FROM push_reminder_jobs WHERE occurrence_id IN ('acceptance-section','acceptance-unresolved') ORDER BY occurrence_id,notice_type`);
+    if (jobs.rows.length !== 4 || jobs.rows.some((row) => !['done','failed','invalidated'].includes(row.state))) throw new Error(`expected all durable jobs terminal; jobs=${JSON.stringify(jobs.rows)}`);
+    if (jobs.rows.find((row) => row.occurrence_id === 'acceptance-section' && row.notice_type === 'class_reminder')?.state !== 'done') throw new Error('section reminder notice job did not complete');
+    if (deliveries.length !== 2 || deliveries.some((row) => row.occurrence_id !== 'acceptance-section')) throw new Error(`unexpected durable deliveries=${JSON.stringify(deliveries)}`);
+    if (messages.length !== sectionAudience.eligible.length * 2 || unresolvedAudience.eligible.length !== 0 || !unresolvedAudience.unresolved_restriction) throw new Error('source audience and FCM message counts did not agree');
     if (stubFailureStatus !== 200) throw new Error('stub failure mode was unexpectedly enabled');
     return {
       scenario: 'real-portal-real-backoffice-real-scheduler-local-fcm',
@@ -221,7 +221,7 @@ export async function runPushE2E(): Promise<PushE2ESummary> {
         unresolved_restriction: Number(unresolvedAudience.unresolved_restriction && unresolvedAudience.eligible.length === 0),
         outside_section: Number(courseAudience.eligible.some((student) => student.canvas_user_id === String(USER_OUTSIDE)) && !deliveries.some((row) => row.installation_id === 'abcdefghijklmnopqrstuvABCDEFGHIJ')),
       },
-      firstMessage: messages[0]?.message,
+      firstMessage: (messages.find((entry) => entry.message?.data?.type === 'class_reminder') ?? messages[0])?.message,
       audiences: { section: sectionAudience, unresolved: unresolvedAudience },
       deliveries,
       jobs: jobs.rows,

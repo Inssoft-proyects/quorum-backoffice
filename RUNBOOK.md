@@ -267,6 +267,7 @@ y `rollout restart`.
 - **Canvas → portal sync**: the Kubernetes CronJob `canvas-courses-sync` (namespace `quorum-media`) runs every minute (`* * * * *`); a session created in Canvas becomes visible to the portal/BackOffice within about one minute.
 - **BackOffice planner**: `PushSchedulerService` reconciles and processes due jobs every 60 s (`PUSH_SCHEDULER_POLL_INTERVAL_SECONDS=60`, pinned in the `quorum-backoffice-api-config` ConfigMap).
 - **Reminder rule (unchanged)**: a `class_reminder` job is created at `start − 10 min` only when, at reconcile time, `start − now >= 10 min`. Sessions confirmed with fewer than 10 minutes remaining get no reminder for that version. With the one-minute sync, a session created with roughly 11–12 minutes of anticipation is reminded; the job is dispatched within the following 60 s tick.
+- **Calendar lifecycle notices**: a newly observed confirmed occurrence with `start > now` also creates an immediate `class_created` notice; an occurrence that disappears from the complete portal snapshot while `start > now` creates an immediate `class_deleted` notice regardless of the 24-hour change window. Existing occurrences already reconciled before this rule are not re-announced as created.
 
 ### Pre-merge verification gate (`scripts/ci-checks.sh`)
 

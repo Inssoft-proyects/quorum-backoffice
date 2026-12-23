@@ -7,8 +7,8 @@ import type { PushNotice, PushNoticeDelivery, PushNoticeFilter, PushNoticeStatus
 import { formatCompactDateTime, formatDateTime } from '@/lib/datetime';
 
 const STATUS_LABEL: Record<PushNoticeStatus, string> = { por_entregar: 'Por entregar', entregado: 'Entregado', parcial: 'Parcial', no_entregado: 'No entregado', cancelado: 'Cancelado', sin_destinatarios: 'Sin destinatarios' };
-const TYPE_LABEL: Record<PushNoticeType, string> = { class_reminder: 'Recordatorio de clase', class_rescheduled: 'Clase reprogramada', class_cancelled: 'Clase cancelada' };
-const TYPE_LABEL_SHORT: Record<PushNoticeType, string> = { class_reminder: 'Record.', class_rescheduled: 'Reprog.', class_cancelled: 'Cancel.' };
+const TYPE_LABEL: Record<PushNoticeType, string> = { class_created: 'Clase creada', class_reminder: 'Recordatorio de clase', class_rescheduled: 'Clase reprogramada', class_cancelled: 'Clase cancelada', class_deleted: 'Clase eliminada' };
+const TYPE_LABEL_SHORT: Record<PushNoticeType, string> = { class_created: 'Creada', class_reminder: 'Record.', class_rescheduled: 'Reprog.', class_cancelled: 'Cancel.', class_deleted: 'Elim.' };
 const CLOSE_MS = 180;
 
 export function NotificacionesPageClient({ initialItems, initialTotal, initialPage = 1, initialPageSize = 20 }: { initialItems: PushNotice[]; initialTotal: number; initialPage?: number; initialPageSize?: number }) {

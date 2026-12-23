@@ -40,6 +40,7 @@ describeDisposable('push planner integration (isolated schema on disposable Post
     const result = await migrate({ pool, dir: MIGRATIONS_DIR });
     expect(result.applied).toContain('0032_push_occurrences.sql');
     expect(result.applied).toContain('0033_push_jobs.sql');
+    expect(result.applied).toContain('0043_push_created_deleted_notices.sql');
     occurrences = new PgPushOccurrencesRepo(pool);
   });
 
@@ -79,9 +80,28 @@ describeDisposable('push planner integration (isolated schema on disposable Post
     const short = makeOccurrence('under-ten', new Date(now.getTime() + 599_999));
     await occurrences.reconcile([exact, short], { start: new Date(now.getTime() - 86_400_000), end: new Date(now.getTime() + 31 * 86_400_000) }, now);
     const jobs = await pool.query<{ occurrence_id: string; notice_type: string; scheduled_at: Date }>(
-      'SELECT occurrence_id,notice_type,scheduled_at FROM push_reminder_jobs ORDER BY occurrence_id',
+      'SELECT occurrence_id,notice_type,scheduled_at FROM push_reminder_jobs ORDER BY occurrence_id,notice_type',
     );
-    expect(jobs.rows).toEqual([{ occurrence_id: 'exact-ten', notice_type: 'class_reminder', scheduled_at: now }]);
+    expect(jobs.rows).toEqual([
+      { occurrence_id: 'exact-ten', notice_type: 'class_created', scheduled_at: now },
+      { occurrence_id: 'exact-ten', notice_type: 'class_reminder', scheduled_at: now },
+      { occurrence_id: 'under-ten', notice_type: 'class_created', scheduled_at: now },
+    ]);
+  });
+
+  it('announces creation and deletion of future occurrences', async () => {
+    const future = new Date(now.getTime() + 48 * 60 * 60_000);
+    const scope = { start: now, end: new Date(now.getTime() + 3 * 86_400_000) };
+    await occurrences.reconcile([makeOccurrence('lifecycle', future)], scope, now);
+    const created = await pool.query<{ notice_type: string }>(
+      "SELECT notice_type FROM push_reminder_jobs WHERE occurrence_id='lifecycle' ORDER BY notice_type",
+    );
+    expect(created.rows.map((row) => row.notice_type)).toEqual(['class_created', 'class_reminder']);
+    await occurrences.reconcile([], scope, now);
+    const deleted = await pool.query<{ notice_type: string; state: string }>(
+      "SELECT notice_type,state FROM push_reminder_jobs WHERE occurrence_id='lifecycle' AND notice_type='class_deleted'",
+    );
+    expect(deleted.rows).toEqual([{ notice_type: 'class_deleted', state: 'pending' }]);
   });
 
   it('uses the previous start for cancellation and applies inclusive 24-hour reschedule boundary', async () => {
@@ -118,6 +138,7 @@ describeDisposable('push planner integration (isolated schema on disposable Post
       `SELECT version,notice_type,state FROM push_reminder_jobs WHERE occurrence_id='rotate' ORDER BY version`,
     );
     expect(states.rows).toEqual([
+      { version: 1, notice_type: 'class_created', state: 'invalidated' },
       { version: 1, notice_type: 'class_reminder', state: 'invalidated' },
       { version: 2, notice_type: 'class_rescheduled', state: 'pending' },
       { version: 2, notice_type: 'class_reminder', state: 'pending' },
@@ -149,7 +170,7 @@ describeDisposable('push planner integration (isolated schema on disposable Post
   });
 
   it('marks a due job failed when the sink reports a recipient failure', async () => {
-    const start = new Date(now.getTime() + 5 * 60_000);
+    const start = new Date(now.getTime() - 5 * 60_000);
     await occurrences.reconcile([makeOccurrence('failed-job', start), makeOccurrence('succeeded-job', start)], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
     await pool.query(`INSERT INTO push_reminder_jobs (occurrence_id,course_id,version,notice_type,starts_at,scheduled_at,state)
       VALUES ('failed-job','course-push-test',1,'class_reminder',$1,$2,'pending'),
@@ -188,7 +209,7 @@ describeDisposable('push planner integration (isolated schema on disposable Post
   });
 
   it('dispatches only audience members with active installations, valid sessions, and authorized devices', async () => {
-    const start = new Date(now.getTime() + 5 * 60_000);
+    const start = new Date(now.getTime() - 5 * 60_000);
     const occurrence = makeOccurrence('due', start);
     await occurrences.reconcile([occurrence], { start: now, end: new Date(now.getTime() + 2 * 86_400_000) }, now);
     await pool.query(`INSERT INTO push_reminder_jobs (occurrence_id,course_id,version,notice_type,starts_at,scheduled_at,state)

@@ -56,7 +56,7 @@ export function createPushDispatchService(deps: PushDispatchDeps): PushRetrySink
       result.failed++;
       return;
     }
-    const startsAt = notice.noticeType === 'class_cancelled' ? notice.previousStartsAt : notice.startsAt;
+    const startsAt = notice.noticeType === 'class_cancelled' || notice.noticeType === 'class_deleted' ? notice.previousStartsAt : notice.startsAt;
     if (!startsAt) {
       await deps.deliveries.finishDelivery(key, 'stale');
       result.skipped++;
