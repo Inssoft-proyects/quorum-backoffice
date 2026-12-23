@@ -27,6 +27,8 @@ const ConfigSchema = z.object({
 
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 chars'),
   SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
+  // Governs only the student MFA session (`__Host-mfa_sid`); operator sessions keep SESSION_TTL_SECONDS.
+  MFA_SESSION_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
 
   // Firebase Cloud Messaging (push notifications for the student app).
   //

@@ -81,7 +81,7 @@ Set-Cookie: __Host-mfa_sid=<session_id>; Path=/; HttpOnly; Secure; SameSite=Lax;
 | `HttpOnly`      | (flag)    | The cookie is not exposed to JavaScript — defense in depth against XSS in the mobile WebView.                                                            |
 | `Secure`        | (flag)    | The cookie is only sent over HTTPS. The integration suite runs with `AUTH_COOKIE_SECURE=false` for the test env; production MUST set it to `true`.     |
 | `SameSite`      | `Lax`     | The cookie is sent on top-level navigations from external sites (the Canvas SSO redirect); it is NOT sent on cross-site `POST`s (CSRF defense).        |
-| `Max-Age`       | `3600`    | The TTL is `app.config.SESSION_TTL_SECONDS` (default `3600` = 1h). The M1 plan defers the operator's confirmation on the MFA-specific TTL; until that lands, the MFA session reuses the operator session TTL for symmetry. |
+| `Max-Age`       | `3600`    | The TTL comes from `MFA_SESSION_TTL_SECONDS` (default `3600` = 1h), independently of the operator session TTL (`SESSION_TTL_SECONDS`). Configure it at runtime per deployment; for example, `90000` gives students 25 hours. |
 
 The cookie value (everything between the first `=` and the first
 `;`) **is** `body.session_id`. A mobile app can use either one;

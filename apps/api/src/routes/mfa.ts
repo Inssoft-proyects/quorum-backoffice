@@ -25,10 +25,8 @@
  *     attribute (browsers reject the cookie if any of those
  *     are violated). The integration suite asserts these
  *     attributes byte-for-byte.
- *   - The TTL is `app.config.SESSION_TTL_SECONDS` (default
- *     3600s = 1h). The M1 plan defers the operator's
- *     confirmation on the MFA-specific TTL; until that lands,
- *     reuse the operator session TTL for symmetry.
+ *   - The TTL is `app.config.MFA_SESSION_TTL_SECONDS` (default
+ *     3600s = 1h), independently configurable from operator sessions.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
@@ -86,7 +84,7 @@ export async function registerMfaRoutes(
       pool: app.pg as unknown as import('pg').Pool,
       log: app.log,
       otp: app.otpClient,
-      sessionTtlSeconds: app.config.SESSION_TTL_SECONDS,
+      sessionTtlSeconds: app.config.MFA_SESSION_TTL_SECONDS,
     });
 
   /**
@@ -174,7 +172,7 @@ export async function registerMfaRoutes(
       httpOnly: true,
       sameSite: 'lax',
       secure: app.config.AUTH_COOKIE_SECURE,
-      maxAge: app.config.SESSION_TTL_SECONDS,
+      maxAge: app.config.MFA_SESSION_TTL_SECONDS,
     });
     reply.status(201);
 

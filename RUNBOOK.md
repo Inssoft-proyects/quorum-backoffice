@@ -50,7 +50,8 @@ Backoffice service.
 | `CANVAS_PORTAL_API_URL`                    | yes       | —                       | `http://portal-api:3000`                                                |
 | `CANVAS_PORTAL_API_TOKEN`                  | yes       | —                       | HMAC bearer token for portal-api                                        |
 | `SESSION_SECRET`                           | yes       | —                       | ≥32 chars; HMAC for cookie                                              |
-| `SESSION_TTL_SECONDS`                      | no        | 3600                    | Session lifetime                                                        |
+| `SESSION_TTL_SECONDS`                      | no        | 3600                    | Operator session lifetime                                               |
+| `MFA_SESSION_TTL_SECONDS`                  | no        | 3600                    | Student MFA session (`__Host-mfa_sid`) lifetime; independent of operator sessions |
 | `TOKEN_BEARER_PUSH`                        | no        | —                       | ≥16 chars; bearer for `POST /api/v1/push/notices`; absent → bearer rejected |
 | `AUTH_COOKIE_NAME`                         | no        | `sid`                   | Set to `__Host-sid` in prod (requires Secure flag)                      |
 | `AUTH_COOKIE_SECURE`                       | no        | true                    | Set to false only in dev/test                                           |
@@ -82,6 +83,14 @@ Backoffice service.
 | --------------------- | ------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NEXT_PUBLIC_API_URL` | no                              | _(same origin)_         | Absolute API origin inlined into the **browser** bundle at build time. Leave it unset behind nginx so the browser calls `/api/v1/...` on the page's own origin; set it only for a cross-origin API. |
 | `API_INTERNAL_URL`    | yes (prod, server-side fetches) | `http://127.0.0.1:3100` | Server-only address the Next server uses for its own fetches and the local `/api` rewrite destination. In the k3s/hostNetwork deployment use `http://127.0.0.1:4100`. Not exposed to the browser.   |
+
+### Change the student MFA session TTL
+
+Update `MFA_SESSION_TTL_SECONDS` in the `quorum-backoffice-api-config` ConfigMap
+and roll out/restart the API deployment so the process loads the new environment
+value. No image rebuild is needed. For example, set it to `90000` for 25 hours.
+This setting affects only student MFA sessions; operator sessions continue to
+use `SESSION_TTL_SECONDS` (default 3600 seconds).
 
 ## Health endpoints
 
