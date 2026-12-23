@@ -1,12 +1,13 @@
 /**
  * BackOffice date/time formatting.
  *
- * Every human-facing timestamp in the BackOffice renders in Mexico City time
- * (`America/Mexico_City`, UTC-6 year-round because Mexico no longer observes
- * daylight saving time), independently of the browser's or the server's
- * timezone. Storage and API transport stay in UTC (`timestamptz`, ISO `Z`).
+ * Every human-facing timestamp in the BackOffice renders in Mountain Time
+ * (`America/Denver`, the IANA zone Canvas uses for the "Mountain Time
+ * (US & Canada)" user profile), independently of the browser's or the
+ * server's timezone. Storage and API transport stay in UTC (`timestamptz`,
+ * ISO `Z`).
  */
-export const APP_TIME_ZONE = 'America/Mexico_City';
+export const APP_TIME_ZONE = 'America/Denver';
 
 type DateInput = string | number | Date | null | undefined;
 
@@ -16,14 +17,14 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-/** `toLocaleString('es-MX')` default numeric date-time in UTC-6. */
+/** `toLocaleString('es-MX')` default numeric date-time in Mountain Time. */
 export function formatDateTime(value: DateInput): string {
   const date = toDate(value);
   if (!date) return '—';
   return date.toLocaleString('es-MX', { timeZone: APP_TIME_ZONE });
 }
 
-/** Short date + medium time (`21/12/26 14:30:00`) in UTC-6. */
+/** Short date + medium time (`21/12/26 14:30:00`) in Mountain Time. */
 export function formatDateTimeShort(value: DateInput): string {
   const date = toDate(value);
   if (!date) return typeof value === 'string' ? value : '—';
@@ -34,7 +35,7 @@ export function formatDateTimeShort(value: DateInput): string {
   });
 }
 
-/** Dense day/month + 24h time (`21/01, 22:00`) in UTC-6, for compact cards. */
+/** Dense day/month + 24h time (`21/01, 22:00`) in Mountain Time, for compact cards. */
 export function formatCompactDateTime(value: DateInput): string {
   const date = toDate(value);
   if (!date) return typeof value === 'string' ? value : '—';
@@ -50,7 +51,7 @@ export function formatCompactDateTime(value: DateInput): string {
   return `${get('day')}/${get('month')} ${get('hour')}:${get('minute')}`;
 }
 
-/** Numeric date (`21/12/2026`) in UTC-6. */
+/** Numeric date (`21/12/2026`) in Mountain Time. */
 export function formatDate(value: DateInput): string {
   const date = toDate(value);
   if (!date) return '—';
@@ -62,7 +63,7 @@ export function formatDate(value: DateInput): string {
   });
 }
 
-/** Short-month date (`21/dic/2026`) in UTC-6. */
+/** Short-month date (`21/dic/2026`) in Mountain Time. */
 export function formatShortDate(value: DateInput): string {
   const date = toDate(value);
   if (!date) return '—';
@@ -74,7 +75,7 @@ export function formatShortDate(value: DateInput): string {
   });
 }
 
-/** 24-hour time (`14:30`) in UTC-6. */
+/** 24-hour time (`14:30`) in Mountain Time. */
 export function formatTime(value: DateInput): string {
   const date = toDate(value);
   if (!date) return '—';
