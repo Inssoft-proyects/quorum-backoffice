@@ -186,7 +186,7 @@ test.describe('T14 — bulk upload modal flow', () => {
     // runs doesn't burn the OTP service. We type it into the 6-box
     // OtpInput that the form renders.
     //
-    // Fill pattern: focus the first box (aria-label "Digit 1 of 6")
+    // Fill pattern: focus the first box via the login-otp group testid
     // and drive the shared keyboard so the OtpInput's auto-advance
     // handler fills the remaining five boxes. Mirrors the contract
     // already used by helpers/login.ts (`loginAs`) and the canonical
@@ -199,7 +199,7 @@ test.describe('T14 — bulk upload modal flow', () => {
     // maxLength swallowed the second character — submit stayed
     // disabled. The click+keyboard.type workflow avoids the race by
     // typing the full string against the live focus shifts.
-    const firstOtpBox = page.getByRole('textbox', { name: 'Digit 1 of 6' });
+    const firstOtpBox = page.getByTestId('login-otp').locator('input').first();
     if ((await firstOtpBox.count()) > 0) {
       const freshOtp = await fetchFreshOtp();
       await firstOtpBox.click();

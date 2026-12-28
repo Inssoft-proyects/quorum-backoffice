@@ -75,7 +75,7 @@ async function fillOtpBoxes(
   page: import('@playwright/test').Page,
   value: string,
 ): Promise<void> {
-  const firstBox = page.getByRole('textbox', { name: 'Digit 1 of 6' });
+  const firstBox = page.getByTestId('login-otp').locator('input').first();
   await firstBox.click();
   await page.keyboard.type(value);
 }

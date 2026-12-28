@@ -243,7 +243,7 @@ async function loginAsAdmin(page: Page): Promise<boolean> {
   // 10-auth-otp.spec.ts.
   await page.goto('/backoffice/login');
   await page.getByTestId('login-username').fill(username);
-  await page.getByRole('textbox', { name: 'Digit 1 of 6' }).click();
+  await page.getByTestId('login-otp').locator('input').first().click();
   await page.keyboard.type(otp);
   await page.getByTestId('login-submit').click();
   // Wait specifically for the post-login navigation to /dashboard.

@@ -164,7 +164,10 @@ export async function loginAs(page: Page, role: Role): Promise<void> {
   // auto-advance fill the rest. We avoid `.fill()` on the group
   // wrapper because the wrapper is a non-editable `<div role="group">`
   // and Playwright rejects `.fill()` on non-editable elements.
-  await page.getByRole('textbox', { name: 'Digit 1 of 6' }).click();
+  // OtpInput now labels each box contextually ("Código de acceso de 6
+  // caracteres, carácter N de 6"); address the first input through the
+  // stable group testid instead of a hardcoded English aria-label.
+  await page.getByTestId('login-otp').locator('input').first().click();
   await page.keyboard.type(env.otp);
   await page.getByTestId('login-submit').click();
   await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
