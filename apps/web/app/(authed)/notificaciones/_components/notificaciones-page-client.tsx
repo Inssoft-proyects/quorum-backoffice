@@ -50,7 +50,7 @@ export function NotificacionesPageClient({ initialItems, initialTotal, initialPa
       <div className="notif-toolbar" data-testid="notificaciones-toolbar">
         <div className="inventory-search notif-search" role="search">
           <span className="inventory-search__icon" aria-hidden />
-          <input className="inventory-search__input" type="search" aria-label="Búsqueda" placeholder="Buscar aviso" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input className="inventory-search__input" type="search" aria-label="Buscar aviso" placeholder="Buscar aviso" value={search} onChange={(e) => setSearch(e.target.value)} />
           <span className="inventory-search__count" aria-live="polite">({total})</span>
         </div>
         <div className="notif-field">

@@ -18,7 +18,7 @@ describe('NotificacionesPageClient', () => {
     expect(screen.getAllByText('Entregado')).toHaveLength(2);
     expect(screen.getByLabelText('Estado')).toBeInTheDocument();
     expect(screen.getByText(/6:00:00 a\.m\./)).toBeInTheDocument();
-    await user.type(screen.getByLabelText('Búsqueda'), 'Clase');
+    await user.type(screen.getByLabelText('Buscar aviso'), 'Clase');
     await user.click(screen.getByRole('button', { name: 'Filtrar' }));
     expect(listPushNotices).toHaveBeenCalledWith(expect.objectContaining({ search: 'Clase', page: 1, page_size: 20 }));
     await user.click(screen.getByRole('button', { name: /ver detalle/i }));

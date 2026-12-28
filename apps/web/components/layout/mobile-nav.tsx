@@ -46,7 +46,7 @@ export function MobileNav({ user }: { user: MeResponse }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="md:hidden inline-flex h-9 w-9 items-center justify-center rounded-md text-text-muted hover:bg-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="md:hidden inline-flex h-11 w-11 items-center justify-center rounded-md text-text-muted hover:bg-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         aria-label="Abrir menú"
         data-testid="mobile-nav-trigger"
       >

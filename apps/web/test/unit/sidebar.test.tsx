@@ -43,7 +43,7 @@ describe('Sidebar', () => {
     renderWith({ id: 1, username: null, email: 'op@example.com', role: 'operator' }, '/marbetes');
     const active = screen.getByText('Marbetes').closest('a');
     expect(active).toHaveAttribute('aria-current', 'page');
-    expect(active?.className).toContain('text-primary-600');
+    expect(active?.className).toContain('text-primary-active');
     expect(screen.getByText('Dispositivos').closest('a')).not.toHaveAttribute('aria-current');
   });
 
