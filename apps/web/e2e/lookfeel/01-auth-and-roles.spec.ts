@@ -86,7 +86,9 @@ test.describe('T2 — auth & roles', () => {
 
     await page.goto('/backoffice/login');
     await page.getByTestId('login-username').fill('nonexistent-user');
-    await page.getByTestId('login-otp').fill('WRONG1');
+    // login-otp is a role=group wrapper; focus its first box and type.
+    await page.getByTestId('login-otp').locator('input').first().click();
+    await page.keyboard.type('WRONG1');
     await page.getByTestId('login-submit').click();
 
     await expect(page.getByTestId('login-error')).toBeVisible({ timeout: 10_000 });

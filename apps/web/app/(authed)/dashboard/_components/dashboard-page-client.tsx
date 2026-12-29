@@ -79,7 +79,9 @@ function countAuditFailed(items: AuditEntry[]) {
  *
  * No table is rendered on the dashboard by design — the brief calls for
  * 4 metric cards only, with the attention card replacing a Maquette's
- * Por-atender in the marbetes context.
+ * Por-atender in the marbetes context. The subtitle mentions the
+ * inventory summary only (it used to promise a recent-activity section
+ * that never existed).
  */
 export function DashboardPageClient({ data }: Props) {
   const { marbetes, dispositivos, audit, user } = data;
@@ -154,7 +156,7 @@ export function DashboardPageClient({ data }: Props) {
       <header className="inventory-header">
         <div className="inventory-header__content">
           <h1>Inicio</h1>
-          <p>Resumen general del inventario y la actividad reciente.</p>
+          <p>Resumen general del inventario.</p>
         </div>
       </header>
 

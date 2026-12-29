@@ -17,7 +17,7 @@ export function LogoutButton() {
     startTransition(() => router.push('/login'));
   }
   return (
-    <Button variant="outline" size="sm" onClick={handleClick} disabled={isPending}>
+    <Button variant="outline" size="sm" className="min-h-11 min-w-11" onClick={handleClick} disabled={isPending}>
       {isPending ? 'Saliendo…' : 'Salir'}
     </Button>
   );

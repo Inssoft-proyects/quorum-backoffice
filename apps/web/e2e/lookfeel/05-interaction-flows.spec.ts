@@ -36,7 +36,8 @@ test.describe('T6 — interaction flows', () => {
 
     await page.goto('/backoffice/login');
     await page.getByTestId('login-username').fill('nonexistent-user');
-    await page.getByTestId('login-otp').fill('WRONG1');
+    await page.getByTestId('login-otp').locator('input').first().click();
+    await page.keyboard.type('WRONG1');
     await page.getByTestId('login-submit').click();
 
     await expect(page.getByTestId('login-error')).toBeVisible({ timeout: 10_000 });
