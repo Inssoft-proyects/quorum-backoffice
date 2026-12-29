@@ -345,6 +345,8 @@ nav.toc h2{border:0;margin:0 0 .5rem;padding:0;font-size:1.05rem}
 nav.toc ol{columns:2;column-gap:2rem;margin:0}
 @media (max-width:720px){nav.toc ol{columns:1}}
 a{color:var(--azul)}
+.btn{display:inline-block;margin:.5rem 0 0;padding:.65rem 1.1rem;background:var(--azul);color:#fff;text-decoration:none;border-radius:6px;font-weight:600}
+.btn:hover,.btn:focus{background:#163a5c}
 </style>
 </head>
 <body>
@@ -352,6 +354,7 @@ a{color:var(--azul)}
 <h1>${esc(title)}</h1>
 <p class="sub">${esc(subtitle)} · Español</p>
 <p>Guía de operación por pantalla del BackOffice de InecConecta. Cubre acceso, inicio, marbetes, asignación de marbetes, dispositivos y solicitudes, notificaciones push, auditoría y navegación móvil.</p>
+<p><a class="btn" href="manual-quorum-backoffice.docx" download>Descargar versión en Word (.docx)</a></p>
 </header>
 <nav class="toc" aria-label="Contenido"><h2>Contenido</h2><ol>${toc}</ol></nav>
 <section id="video"><h2>Recorrido completo en video</h2>
