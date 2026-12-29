@@ -133,7 +133,7 @@ try {
   const videoPath = await finishVideo(page);
   page = null;
   if (!videoPath) throw new Error('Playwright no produjo el video');
-  const finalVideo = path.join(videos, 'recorrido.webm');
+  const finalVideo = path.join(videos, 'recorrido-con-puntero.webm');
   await rename(videoPath, finalVideo);
   videoMoved = true;
   const videoStat = await stat(finalVideo);
@@ -156,7 +156,7 @@ try {
   if (page && !videoMoved) {
     try {
       const unfinished = await finishVideo(page);
-      if (unfinished) await rename(unfinished, path.join(videos, 'recorrido.webm'));
+      if (unfinished) await rename(unfinished, path.join(videos, 'recorrido-con-puntero.webm'));
     } catch {}
   }
   await browser.close().catch(() => {});

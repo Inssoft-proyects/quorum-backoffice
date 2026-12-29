@@ -1,6 +1,6 @@
 /**
  * Genera index.html y manual-quorum-backoffice.docx a partir de content.mjs
- * y de las capturas en assets/screenshots + recorrido.webm.
+ * y de las capturas en assets/screenshots + recorrido-con-puntero.webm.
  * Uso: node docs/user_manual/build-doc.mjs
  */
 import { writeFile } from 'node:fs/promises';

@@ -282,7 +282,8 @@ export const chapters = [
   },
 ];
 
-export const video = { file: 'assets/video/recorrido.webm', caption: 'Recorrido completo por todas las pantallas del Backoffice.' };
+export const video = { file: 'assets/video/recorrido-con-puntero.webm', caption: 'Recorrido completo por todas las pantallas del Backoffice (versión corregida con puntero visible, microinteracción de clic y sonido de clic).' };
+export const previousVideo = { file: 'assets/video/recorrido.webm', caption: 'Versión anterior (sin puntero ni sonido), conservada para comparación.' };
 
 /** Construye los bloques para el documento Word (kit buildDocx). */
 export function docxSections() {
@@ -355,6 +356,8 @@ a{color:var(--azul)}
 <nav class="toc" aria-label="Contenido"><h2>Contenido</h2><ol>${toc}</ol></nav>
 <section id="video"><h2>Recorrido completo en video</h2>
 <figure><video controls preload="metadata"><source src="${video.file}" type="video/webm">Su navegador no admite video WebM.</video><figcaption>${esc(video.caption)}</figcaption></figure>
+<h3>Versión anterior (sin puntero ni sonido)</h3>
+<figure><video controls preload="metadata"><source src="${previousVideo.file}" type="video/webm">Su navegador no admite video WebM.</video><figcaption>${esc(previousVideo.caption)}</figcaption></figure>
 </section>
 ${body}
 </body>

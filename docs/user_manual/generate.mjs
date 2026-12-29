@@ -203,7 +203,7 @@ if (process.argv[2] === '--otp-stub') {
 
     const videoPath = await finishVideo(page);
     if (!videoPath) throw new Error('Playwright did not produce a video');
-    const finalVideo = path.join(videos, 'recorrido.webm');
+    const finalVideo = path.join(videos, 'recorrido-con-puntero.webm');
     await rename(videoPath, finalVideo);
     videoMoved = true;
     const videoStat = await stat(finalVideo);
@@ -227,7 +227,7 @@ if (process.argv[2] === '--otp-stub') {
     if (page && !videoMoved) {
       try {
         const unfinishedVideo = await finishVideo(page);
-        if (unfinishedVideo) await rename(unfinishedVideo, path.join(videos, 'recorrido.webm'));
+        if (unfinishedVideo) await rename(unfinishedVideo, path.join(videos, 'recorrido-con-puntero.webm'));
       } catch {}
     }
     if (browser) await browser.close().catch(() => {});
